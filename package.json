@@ -1,0 +1,22 @@
+{
+  "name": "wedsnap",
+  "version": "1.0.0",
+  "private": true,
+  "description": "High-concurrency wedding photo sharing and live guest gallery platform",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c cyan,magenta \"npm run dev -w @wedsnap/api\" \"npm run dev -w @wedsnap/web\"",
+    "dev:api": "npm run dev -w @wedsnap/api",
+    "dev:web": "npm run dev -w @wedsnap/web",
+    "build": "npm run build -w @wedsnap/shared && npm run build -w @wedsnap/api && npm run build -w @wedsnap/web",
+    "typecheck": "npm run typecheck -w @wedsnap/shared && npm run typecheck -w @wedsnap/api && npm run typecheck -w @wedsnap/web",
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

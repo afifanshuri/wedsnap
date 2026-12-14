@@ -1,0 +1,475 @@
+@import "tailwindcss";
+
+:root {
+  --bg-ivory: #faf8f5;
+  --bg-card: #ffffff;
+  --text-primary: #1f1c1a;
+  --text-muted: #665e57;
+  --accent: #b86b52;
+  --accent-hover: #9e533b;
+  --border-soft: #e9e2d8;
+  --polaroid-body-cream: #f5efe6;
+  --polaroid-body-charcoal: #24201d;
+  --polaroid-slot: #14110f;
+  --polaroid-flash: #fffdf9;
+  --polaroid-shadow: 0 18px 40px -12px rgba(31, 28, 26, 0.28);
+  --studio-cardstock-bg: #faf8f5;
+  --studio-cardstock-warm: #f5efe6;
+  --studio-speckle-dot: rgba(116, 102, 88, 0.08);
+  --studio-sleeve-border: #ffffff;
+  --studio-sage: #6c7c6b;
+  --studio-terracotta: #b86b52;
+  --studio-terracotta-hover: #9e533b;
+  --studio-pill-glass: rgba(31, 28, 26, 0.66);
+  --studio-slot: #24201d;
+  --album-stick-glow: rgba(184, 107, 82, 0.34);
+  --album-cover-bg: #f3ebe0;
+  --album-cover-terracotta: #9c563f;
+  --album-foil: #b88a5a;
+  --album-page-bg: #fdfbf7;
+  --album-page-edge: #e7dfd3;
+  --album-spine-shadow: rgba(31, 28, 26, 0.16);
+  --album-mount-corner: #dcd2c4;
+  --album-book-shadow: 0 24px 48px -16px rgba(31, 28, 26, 0.24), 0 8px 20px -10px rgba(31, 28, 26, 0.14);
+  --booth-wall-bg: #ece2d4;
+  --booth-wall-grain: rgba(116, 98, 78, 0.09);
+  --booth-tape: rgba(250, 246, 238, 0.72);
+  --vhs-shelf-bg: #e8dfd3;
+  --vhs-shelf-wood: #b99f84;
+  --vhs-shell: #262220;
+  --vhs-sticker: #faf6ee;
+  --vhs-rec-red: #c84b31;
+}
+
+body {
+  background-color: var(--bg-ivory);
+  color: var(--text-primary);
+  font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-serif-display {
+  font-family: var(--font-playfair), Georgia, serif;
+}
+
+/* Native <dialog> modal scroll containment & backdrop styling */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  border: none;
+  padding: 0;
+  background: transparent;
+  max-width: min(94vw, 42rem);
+  max-height: 92dvh;
+}
+
+dialog.lightbox-dialog:modal {
+  max-width: min(96vw, 68rem);
+}
+
+dialog.polaroid-dialog:modal {
+  max-width: min(95vw, 34rem);
+  max-height: 94dvh;
+  overflow-y: auto;
+}
+
+/* Warm analog studio speckled cardstock surface (pure CSS, zero network assets) */
+.studio-cardstock {
+  background-color: var(--studio-cardstock-bg);
+  background-image:
+    radial-gradient(var(--studio-speckle-dot) 1px, transparent 1px),
+    radial-gradient(rgba(184, 107, 82, 0.05) 1px, transparent 1px),
+    linear-gradient(180deg, #faf8f5 0%, #f5efe6 100%);
+  background-size: 22px 22px, 37px 37px, 100% 100%;
+  background-position: 0 0, 11px 13px, 0 0;
+}
+
+dialog::backdrop {
+  background: rgba(24, 20, 17, 0.72);
+  backdrop-filter: blur(6px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Polaroid camera GPU-accelerated motion choreography */
+@keyframes polaroid-flash {
+  0% {
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes polaroid-eject {
+  0% {
+    transform: translateY(-78%) scale(0.95);
+    opacity: 0.96;
+  }
+  100% {
+    transform: translateY(0%) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes polaroid-develop {
+  0% {
+    filter: brightness(0.26) contrast(0.75) saturate(0.15) sepia(0.35) blur(8px);
+    opacity: 0.88;
+  }
+  50% {
+    filter: brightness(0.74) contrast(0.92) saturate(0.62) sepia(0.14) blur(2.5px);
+    opacity: 0.96;
+  }
+  100% {
+    filter: brightness(1) contrast(1) saturate(1) sepia(0) blur(0px);
+    opacity: 1;
+  }
+}
+
+@keyframes studio-countdown-pulse {
+  0% {
+    transform: scale(1.2);
+    opacity: 0;
+  }
+  25% {
+    transform: scale(1);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(0.92);
+    opacity: 0.72;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-polaroid-flash {
+    animation: polaroid-flash 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .animate-polaroid-eject {
+    animation: polaroid-eject 1500ms cubic-bezier(0.22, 0.68, 0.25, 1) forwards;
+    will-change: transform, opacity;
+  }
+
+  .animate-polaroid-develop {
+    animation: polaroid-develop 1800ms cubic-bezier(0.33, 1, 0.68, 1) forwards;
+    will-change: filter, opacity;
+  }
+
+  .animate-studio-countdown {
+    animation: studio-countdown-pulse 950ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    will-change: transform, opacity;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-polaroid-flash {
+    opacity: 0;
+  }
+
+  .animate-polaroid-eject {
+    transform: none;
+    opacity: 1;
+  }
+
+  .animate-polaroid-develop {
+    filter: none;
+    opacity: 1;
+  }
+}
+
+/* Wedding Album Book — 3D stage, linen cover, spine depth & GPU-only page-turn */
+.album-stage {
+  perspective: 1800px;
+  perspective-origin: 50% 50%;
+}
+
+.album-book-shadow {
+  box-shadow: var(--album-book-shadow);
+}
+
+.album-cover-linen {
+  background-color: var(--album-cover-bg);
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(31, 28, 26, 0.03) 0px,
+      rgba(31, 28, 26, 0.03) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(31, 28, 26, 0.025) 0px,
+      rgba(31, 28, 26, 0.025) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+}
+
+.album-paper-edge-right {
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--album-page-bg) 0px,
+    var(--album-page-bg) 1px,
+    var(--album-page-edge) 1px,
+    var(--album-page-edge) 2px
+  );
+}
+
+.album-paper-edge-left {
+  background-image: repeating-linear-gradient(
+    to left,
+    var(--album-page-bg) 0px,
+    var(--album-page-bg) 1px,
+    var(--album-page-edge) 1px,
+    var(--album-page-edge) 2px
+  );
+}
+
+.album-spine-crease {
+  background: linear-gradient(
+    to right,
+    transparent,
+    rgba(31, 28, 26, 0.12) 48%,
+    rgba(31, 28, 26, 0.22) 50%,
+    rgba(31, 28, 26, 0.1) 52%,
+    transparent
+  );
+}
+
+.album-mobile-spine {
+  background: linear-gradient(
+    to right,
+    rgba(31, 28, 26, 0.14),
+    rgba(31, 28, 26, 0.05) 45%,
+    transparent
+  );
+}
+
+.album-leaf {
+  transform-style: preserve-3d;
+  transform-origin: left center;
+}
+
+.album-leaf-active {
+  will-change: transform;
+}
+
+.album-leaf-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.album-leaf-back {
+  transform: rotateY(180deg);
+}
+
+.album-curl-shade {
+  background: linear-gradient(
+    to right,
+    rgba(31, 28, 26, 0) 0%,
+    rgba(31, 28, 26, 0.18) 38%,
+    rgba(255, 253, 249, 0.22) 62%,
+    rgba(31, 28, 26, 0) 100%
+  );
+  will-change: opacity;
+}
+
+.album-mount-tl {
+  background-color: var(--album-mount-corner);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+  box-shadow: inset -1px -1px 0 rgba(255, 253, 249, 0.7);
+}
+
+.album-mount-br {
+  background-color: var(--album-mount-corner);
+  clip-path: polygon(100% 100%, 0 100%, 100% 0);
+  box-shadow: inset 1px 1px 0 rgba(255, 253, 249, 0.7);
+}
+
+.album-polaroid-tilt {
+  transform: rotate(var(--polaroid-tilt, 0deg));
+}
+
+.album-polaroid-tilt:hover,
+.album-polaroid-tilt:focus-within {
+  transform: scale(1.015) rotate(0deg);
+}
+
+.album-stick-glow-ring {
+  opacity: 0;
+  box-shadow: 0 0 0 2px var(--album-stick-glow), 0 0 20px 2px var(--album-stick-glow);
+}
+
+@keyframes album-polaroid-stick {
+  0% {
+    transform: translateY(-28px) scale(1.14) rotate(-4deg);
+    opacity: 0;
+  }
+  16% {
+    opacity: 1;
+  }
+  78% {
+    transform: translateY(2px) scale(0.985) rotate(calc(var(--polaroid-tilt, 0deg) * 1.08));
+  }
+  100% {
+    transform: translateY(0) scale(1) rotate(var(--polaroid-tilt, 0deg));
+    opacity: 1;
+  }
+}
+
+@keyframes album-stick-shadow {
+  0% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes album-mount-snap {
+  0% {
+    transform: scale(1.24);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes album-stick-glow {
+  0% {
+    opacity: 0;
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .album-polaroid-stick {
+    animation: album-polaroid-stick 750ms cubic-bezier(0.22, 1.12, 0.36, 1) 60ms both;
+    will-change: transform, opacity;
+  }
+
+  .album-polaroid-stick::before {
+    content: "";
+    position: absolute;
+    inset: 4px -4px -10px;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: 0 28px 46px -12px rgba(31, 28, 26, 0.34);
+    animation: album-stick-shadow 750ms ease-out 60ms both;
+    will-change: opacity;
+  }
+
+  .album-polaroid-stick .album-mount-tl {
+    animation: album-mount-snap 250ms cubic-bezier(0.22, 1, 0.36, 1) 540ms both;
+    will-change: transform, opacity;
+  }
+
+  .album-polaroid-stick .album-mount-br {
+    animation: album-mount-snap 250ms cubic-bezier(0.22, 1, 0.36, 1) 585ms both;
+    will-change: transform, opacity;
+  }
+
+  .album-polaroid-stick .album-stick-glow-ring {
+    animation: album-stick-glow 500ms ease-out 620ms both;
+    will-change: opacity;
+  }
+}
+
+@keyframes album-reduced-fade {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.album-reduced-fade {
+  animation: album-reduced-fade 180ms ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .album-stage {
+    perspective: none;
+  }
+
+  .album-leaf {
+    transform-style: flat;
+  }
+
+  .album-polaroid-tilt,
+  .album-polaroid-tilt:hover,
+  .album-polaroid-tilt:focus-within {
+    transform: none !important;
+  }
+
+  .experience-card-motion {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+/* Start Experience Carousel & Multi-Mode Surfaces (FE-7) */
+.experience-carousel-track {
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  touch-action: manipulation;
+}
+
+.experience-carousel-track::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .experience-carousel-track {
+    scroll-behavior: smooth;
+  }
+
+  .experience-card-motion {
+    transition:
+      transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 220ms ease-out;
+    will-change: transform, opacity;
+  }
+}
+
+.booth-pinboard-surface {
+  background-color: var(--booth-wall-bg);
+  background-image:
+    repeating-linear-gradient(
+      45deg,
+      var(--booth-wall-grain) 0px,
+      var(--booth-wall-grain) 1px,
+      transparent 1px,
+      transparent 7px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(116, 98, 78, 0.05) 0px,
+      rgba(116, 98, 78, 0.05) 1px,
+      transparent 1px,
+      transparent 7px
+    );
+}

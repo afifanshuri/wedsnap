@@ -1,0 +1,42 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+.next/
+dist/
+build/
+.turbo/
+.netlify/
+*.tsbuildinfo
+
+# Environment files (GLOB-2 / GLOB-5: never commit any .env files)
+.env
+.env.*
+
+# Local uploads & runtime artifacts
+uploads/
+apps/api/uploads/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Documentation & Markdown files (GLOB-5)
+*.md
+
+# AI agent & editor assistant files (GLOB-5)
+.gemini/
+.claude/
+.cursor/
+.windsurf/
+.aider*
+
+# Test files, reports & coverage (GLOB-5)
+*.test.*
+*.spec.*
+__tests__/
+tests/
+e2e/
+playwright-report/
+test-results/
+coverage/

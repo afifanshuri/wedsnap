@@ -1,0 +1,45 @@
+# WedSnap Frontend (@wedsnap/web) — Netlify Monorepo Deployment Config
+# Secrets & environment URLs MUST be configured in the Netlify Dashboard (never hardcoded here).
+
+[build]
+  command = "npm run build -w @wedsnap/shared && npm run build -w @wedsnap/web"
+  publish = "apps/web/.next"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
+
+# Production deploys (main branch)
+# Configure in Netlify UI (Production scope):
+#   NEXT_PUBLIC_API_URL = https://<your-production-api-domain>
+[context.production]
+  command = "npm run build -w @wedsnap/shared && npm run build -w @wedsnap/web"
+
+# Dedicated Staging branch deploys (staging branch)
+# Configure in Netlify UI (Branch deploy: staging):
+#   NEXT_PUBLIC_API_URL = https://<your-staging-api-domain>
+[context.staging]
+  command = "npm run build -w @wedsnap/shared && npm run build -w @wedsnap/web"
+
+# Pull Request Deploy Previews (point to Staging API)
+# Configure in Netlify UI (Deploy Previews scope):
+#   NEXT_PUBLIC_API_URL = https://<your-staging-api-domain>
+[context.deploy-preview]
+  command = "npm run build -w @wedsnap/shared && npm run build -w @wedsnap/web"
+
+# Feature branch deploys (optional preview)
+# Configure in Netlify UI (Branch deploys scope):
+#   NEXT_PUBLIC_API_URL = https://<your-staging-api-domain>
+[context.branch-deploy]
+  command = "npm run build -w @wedsnap/shared && npm run build -w @wedsnap/web"
+
+# Baseline security headers (camera & microphone scoped to self for Polaroid/Photobooth/Video modes)
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(self), microphone=(self), geolocation=()"
