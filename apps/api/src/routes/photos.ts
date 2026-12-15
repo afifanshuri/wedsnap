@@ -14,57 +14,14 @@ import {
   presignUploadSchema,
 } from '@wedsnap/shared';
 import { config } from '../config.js';
-import { DuplicatePhotoError, type DataStore } from '../db/store.js';
+import { DuplicatePhotoError, InvalidCursorError, type DataStore } from '../db/store.js';
 import type { RealtimeHub } from '../realtime/hub.js';
-import { MIME_TO_EXT, type ObjectStorage } from '../storage/objectStore.js';
+import { verifyUploadedObject, type ObjectStorage } from '../storage/objectStore.js';
+import { FixedWindowLimiter } from '../utils/rateLimiter.js';
 
 const VIDEO_PRESIGN_IP_LIMIT = 5;
 const VIDEO_PRESIGN_EVENT_LIMIT = 60;
 const RATE_LIMIT_WINDOW_SEC = 60;
-
-class FixedWindowLimiter {
-  private memory = new Map<string, { count: number; resetAt: number }>();
-
-  constructor(private redis: Redis | null) {}
-
-  async consume(
-    key: string,
-    max: number,
-    windowSec: number
-  ): Promise<{ allowed: boolean; retryAfterSec: number }> {
-    if (this.redis) {
-      try {
-        const count = await this.redis.incr(key);
-        if (count === 1) {
-          await this.redis.expire(key, windowSec);
-        }
-        if (count > max) {
-          const ttl = await this.redis.ttl(key);
-          return { allowed: false, retryAfterSec: ttl > 0 ? ttl : windowSec };
-        }
-        return { allowed: true, retryAfterSec: 0 };
-      } catch {
-        // Fall through to in-memory limiter if Redis hiccups
-      }
-    }
-
-    const now = Date.now();
-    const existing = this.memory.get(key);
-    if (!existing || existing.resetAt <= now) {
-      this.memory.set(key, { count: 1, resetAt: now + windowSec * 1000 });
-      return { allowed: true, retryAfterSec: 0 };
-    }
-
-    existing.count += 1;
-    if (existing.count > max) {
-      return {
-        allowed: false,
-        retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)),
-      };
-    }
-    return { allowed: true, retryAfterSec: 0 };
-  }
-}
 
 function isMediaKind(value: string): value is MediaKind {
   return (MEDIA_KINDS as readonly string[]).includes(value);
@@ -84,30 +41,6 @@ function isValidObjectKey(
 function isValidPosterKey(eventId: string, photoId: string, posterKey: string): boolean {
   const pattern = new RegExp(`^events/${eventId}/video/${photoId}\\.poster\\.(jpg|webp)$`);
   return pattern.test(posterKey);
-}
-
-async function verifyUploadedObject(
-  storage: ObjectStorage,
-  objectKey: string,
-  allowedMimes: readonly string[],
-  maxBytes: number,
-  label: string
-): Promise<string | null> {
-  const head = await storage.headObject(objectKey);
-  if (!head) {
-    return `Uploaded ${label} not found in storage`;
-  }
-  if (head.contentLength <= 0 || head.contentLength > maxBytes) {
-    return `Uploaded ${label} size is outside allowed bounds`;
-  }
-  if (head.contentType) {
-    const normalized = head.contentType.split(';')[0]?.trim().toLowerCase() ?? '';
-    const expectedExt = MIME_TO_EXT[normalized];
-    if (!allowedMimes.includes(normalized) || !expectedExt || !objectKey.endsWith(expectedExt)) {
-      return `Uploaded ${label} content type does not match allowed format`;
-    }
-  }
-  return null;
 }
 
 export async function registerPhotoRoutes(
@@ -172,9 +105,16 @@ export async function registerPhotoRoutes(
     const rawLimit = Number(request.query.limit ?? 24);
     const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(1, rawLimit), 60) : 24;
 
-    const page = await store.listPhotos(event.id, limit, request.query.cursor, kind);
-    reply.header('Cache-Control', 'public, max-age=2, stale-while-revalidate=10');
-    return page;
+    try {
+      const page = await store.listPhotos(event.id, limit, request.query.cursor, kind);
+      reply.header('Cache-Control', 'public, max-age=2, stale-while-revalidate=10');
+      return page;
+    } catch (err) {
+      if (err instanceof InvalidCursorError) {
+        return reply.status(400).send({ error: err.message });
+      }
+      throw err;
+    }
   });
 
   // Step 1 of direct-to-storage upload: request a presigned PUT URL

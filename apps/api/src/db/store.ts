@@ -3,6 +3,7 @@ import { Pool } from 'pg';
 import type { Redis } from 'ioredis';
 import type {
   CreateEventInput,
+  EventThemeConfig,
   MediaKind,
   PaginatedPhotosResponse,
   WeddingEvent,
@@ -17,6 +18,19 @@ export class DuplicatePhotoError extends Error {
   }
 }
 
+export class InvalidCursorError extends Error {
+  constructor(message = 'Invalid pagination cursor') {
+    super(message);
+    this.name = 'InvalidCursorError';
+  }
+}
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(value: string): boolean {
+  return UUID_REGEX.test(value);
+}
+
 export type AddPhotoInput = Omit<WeddingPhoto, 'likes' | 'createdAt'> & {
   posterKey?: string;
 };
@@ -24,6 +38,7 @@ export type AddPhotoInput = Omit<WeddingPhoto, 'likes' | 'createdAt'> & {
 export interface DataStore {
   createEvent(input: CreateEventInput): Promise<WeddingEvent>;
   getEventBySlug(slug: string): Promise<WeddingEvent | null>;
+  updateEventTheme(eventId: string, themeConfig: EventThemeConfig): Promise<WeddingEvent | null>;
   listEvents(limit?: number): Promise<WeddingEvent[]>;
   addPhoto(photo: AddPhotoInput): Promise<WeddingPhoto>;
   listPhotos(
@@ -33,6 +48,7 @@ export interface DataStore {
     kind?: MediaKind
   ): Promise<PaginatedPhotosResponse>;
   likePhoto(eventId: string, photoId: string): Promise<WeddingPhoto | null>;
+  ping(): Promise<boolean>;
   close(): Promise<void>;
 }
 
@@ -51,8 +67,12 @@ function encodeCursor(createdAt: string, id: string): string {
 function decodeCursor(cursor: string): { createdAt: string; id: string } | null {
   try {
     const raw = Buffer.from(cursor, 'base64url').toString('utf8');
-    const [createdAt, id] = raw.split('|');
-    if (!createdAt || !id) return null;
+    const parts = raw.split('|');
+    if (parts.length !== 2) return null;
+    const [createdAt, id] = parts;
+    if (!createdAt || !id || Number.isNaN(Date.parse(createdAt)) || !isUuid(id)) {
+      return null;
+    }
     return { createdAt, id };
   } catch {
     return null;
@@ -76,54 +96,273 @@ class MemoryStore implements DataStore {
       location: 'Botanical Conservatory, San Francisco',
       welcomeMessage:
         'Welcome to our wedding! Snap candid moments all night and drop them here so we can relive every smile together.',
-      photoCount: 3,
+      photoCount: 0,
       createdAt: new Date().toISOString(),
+      themeConfig: {},
     };
     this.eventsBySlug.set(demoEvent.slug, demoEvent);
     this.eventsById.set(demoEvent.id, demoEvent);
 
     const now = Date.now();
-    this.photosByEvent.set(demoId, [
+    const minutesAgo = (mins: number) => new Date(now - 60_000 * mins).toISOString();
+
+    const demoPhotos: WeddingPhoto[] = [
+      // 6 Polaroids
       {
         id: '22222222-2222-4222-8222-222222222201',
         eventId: demoId,
         mediaKind: 'polaroid',
-        objectKey: 'demo/ceremony-arch.jpg',
+        objectKey: 'demo/polaroid-ceremony-arch.jpg',
         url: 'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=1200&q=80',
         guestName: 'Elena R.',
         caption: 'Golden hour before the ceremony begins!',
         width: 1200,
         height: 800,
         likes: 24,
-        createdAt: new Date(now - 60_000 * 3).toISOString(),
+        createdAt: minutesAgo(18),
       },
       {
         id: '22222222-2222-4222-8222-222222222202',
         eventId: demoId,
         mediaKind: 'polaroid',
-        objectKey: 'demo/champagne-toast.jpg',
+        objectKey: 'demo/polaroid-champagne-toast.jpg',
         url: 'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?auto=format&fit=crop&w=1200&q=80',
         guestName: 'Marcus T.',
         caption: 'First toast under the fairy lights',
         width: 1200,
         height: 800,
         likes: 18,
-        createdAt: new Date(now - 60_000 * 2).toISOString(),
+        createdAt: minutesAgo(15),
       },
       {
         id: '22222222-2222-4222-8222-222222222203',
         eventId: demoId,
         mediaKind: 'polaroid',
-        objectKey: 'demo/floral-table.jpg',
+        objectKey: 'demo/polaroid-floral-table.jpg',
         url: 'https://images.unsplash.com/photo-1465495976277-4387d4b0b4c6?auto=format&fit=crop&w=1200&q=80',
         guestName: 'Priya K.',
         caption: 'The reception hall looks magical tonight',
         width: 1200,
         height: 800,
         likes: 31,
-        createdAt: new Date(now - 60_000).toISOString(),
+        createdAt: minutesAgo(12),
       },
-    ]);
+      {
+        id: '22222222-2222-4222-8222-222222222204',
+        eventId: demoId,
+        mediaKind: 'polaroid',
+        objectKey: 'demo/polaroid-garden-laugh.jpg',
+        url: 'https://images.unsplash.com/photo-1522673607200-164d1b6ce486?auto=format&fit=crop&w=1200&q=80',
+        guestName: 'Hannah W.',
+        caption: 'Caught them stealing a quiet laugh in the garden',
+        width: 1200,
+        height: 800,
+        likes: 42,
+        createdAt: minutesAgo(9),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222205',
+        eventId: demoId,
+        mediaKind: 'polaroid',
+        objectKey: 'demo/polaroid-aisle-walk.jpg',
+        url: 'https://images.unsplash.com/photo-1520854221256-17451cc331bf?auto=format&fit=crop&w=1200&q=80',
+        guestName: 'David C.',
+        caption: 'Walking down the aisle — not a dry eye here',
+        width: 1200,
+        height: 800,
+        likes: 29,
+        createdAt: minutesAgo(6),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222206',
+        eventId: demoId,
+        mediaKind: 'polaroid',
+        objectKey: 'demo/polaroid-candlelight-dinner.jpg',
+        url: 'https://images.unsplash.com/photo-1519225421980-715cb0215aed?auto=format&fit=crop&w=1200&q=80',
+        guestName: 'Sofia M.',
+        caption: 'Candlelight, roses, and the sweetest table setting',
+        width: 1200,
+        height: 800,
+        likes: 15,
+        createdAt: minutesAgo(3),
+      },
+
+      // 6 Photobooth Strips
+      {
+        id: '22222222-2222-4222-8222-222222222207',
+        eventId: demoId,
+        mediaKind: 'photobooth',
+        objectKey: 'demo/photobooth-four-poses.jpg',
+        url: 'https://images.unsplash.com/photo-1583939003579-730e3918a45a?auto=format&fit=crop&w=800&q=80',
+        guestName: 'Chloe & Ben',
+        caption: 'Four poses, zero chill — congrats Maya & Liam!',
+        width: 720,
+        height: 1920,
+        likes: 27,
+        createdAt: minutesAgo(17),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222208',
+        eventId: demoId,
+        mediaKind: 'photobooth',
+        objectKey: 'demo/photobooth-bridesmaids.jpg',
+        url: 'https://images.unsplash.com/photo-1537633552985-df8429e8048b?auto=format&fit=crop&w=800&q=80',
+        guestName: 'Nadia P.',
+        caption: 'Bridesmaids crew taking over the booth!',
+        width: 720,
+        height: 1920,
+        likes: 35,
+        createdAt: minutesAgo(14),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222209',
+        eventId: demoId,
+        mediaKind: 'photobooth',
+        objectKey: 'demo/photobooth-best-dressed.jpg',
+        url: 'https://images.unsplash.com/photo-1529634806980-85c3dd6d34ac?auto=format&fit=crop&w=800&q=80',
+        guestName: 'Omar & Tariq',
+        caption: 'Best dressed table in the conservatory',
+        width: 720,
+        height: 1920,
+        likes: 19,
+        createdAt: minutesAgo(11),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222210',
+        eventId: demoId,
+        mediaKind: 'photobooth',
+        objectKey: 'demo/photobooth-champagne-tower.jpg',
+        url: 'https://images.unsplash.com/photo-1515934751635-c81c6bc9a2d8?auto=format&fit=crop&w=800&q=80',
+        guestName: 'Grace L.',
+        caption: 'Champagne tower energy all night long',
+        width: 720,
+        height: 1920,
+        likes: 22,
+        createdAt: minutesAgo(8),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222211',
+        eventId: demoId,
+        mediaKind: 'photobooth',
+        objectKey: 'demo/photobooth-dance-break.jpg',
+        url: 'https://images.unsplash.com/photo-1525772764200-be829a350797?auto=format&fit=crop&w=800&q=80',
+        guestName: 'Lucas & Mei',
+        caption: 'Snuck away from the dance floor for a strip',
+        width: 720,
+        height: 1920,
+        likes: 14,
+        createdAt: minutesAgo(5),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222212',
+        eventId: demoId,
+        mediaKind: 'photobooth',
+        objectKey: 'demo/photobooth-sparklers.jpg',
+        url: 'https://images.unsplash.com/photo-1507504031003-b417219a0fde?auto=format&fit=crop&w=800&q=80',
+        guestName: 'Avery J.',
+        caption: 'Sparklers, confetti, and endless smiles',
+        width: 720,
+        height: 1920,
+        likes: 38,
+        createdAt: minutesAgo(2),
+      },
+
+      // 6 VHS Video Wishes
+      {
+        id: '22222222-2222-4222-8222-222222222213',
+        eventId: demoId,
+        mediaKind: 'video',
+        objectKey: 'demo/vhs-aunt-clara.mp4',
+        url: 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4',
+        posterUrl: 'https://images.unsplash.com/photo-1532712938310-34cb3982ef74?auto=format&fit=crop&w=800&q=80',
+        durationMs: 14000,
+        guestName: 'Aunt Clara',
+        caption: 'Forever & Always — Love from Boston',
+        width: 1280,
+        height: 720,
+        likes: 33,
+        createdAt: minutesAgo(16),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222214',
+        eventId: demoId,
+        mediaKind: 'video',
+        objectKey: 'demo/vhs-college-toast.mp4',
+        url: 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/friday.mp4',
+        posterUrl: 'https://images.unsplash.com/photo-1460978812857-470ed1c77af0?auto=format&fit=crop&w=800&q=80',
+        durationMs: 11500,
+        guestName: 'Sam & Jordan',
+        caption: 'College Roommates Toast',
+        width: 1280,
+        height: 720,
+        likes: 26,
+        createdAt: minutesAgo(13),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222215',
+        eventId: demoId,
+        mediaKind: 'video',
+        objectKey: 'demo/vhs-uncle-mateo.mp4',
+        url: 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4',
+        posterUrl: 'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=800&q=80',
+        durationMs: 9000,
+        guestName: 'Uncle Mateo',
+        caption: 'Cheers to a Lifetime of Adventures',
+        width: 1280,
+        height: 720,
+        likes: 19,
+        createdAt: minutesAgo(10),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222216',
+        eventId: demoId,
+        mediaKind: 'video',
+        objectKey: 'demo/vhs-maid-of-honor.mp4',
+        url: 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/friday.mp4',
+        posterUrl: 'https://images.unsplash.com/photo-1469371670807-013ccf25f16a?auto=format&fit=crop&w=800&q=80',
+        durationMs: 15000,
+        guestName: 'Tessa R.',
+        caption: 'Maid of Honor Midnight Wish',
+        width: 1280,
+        height: 720,
+        likes: 44,
+        createdAt: minutesAgo(7),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222217',
+        eventId: demoId,
+        mediaKind: 'video',
+        objectKey: 'demo/vhs-dance-floor.mp4',
+        url: 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4',
+        posterUrl: 'https://images.unsplash.com/photo-1513278974582-3e1b4a4fa21e?auto=format&fit=crop&w=800&q=80',
+        durationMs: 7500,
+        guestName: 'Noah & Kenji',
+        caption: 'See You on the Dance Floor!',
+        width: 1280,
+        height: 720,
+        likes: 21,
+        createdAt: minutesAgo(4),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222218',
+        eventId: demoId,
+        mediaKind: 'video',
+        objectKey: 'demo/vhs-grandma-rose.mp4',
+        url: 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/friday.mp4',
+        posterUrl: 'https://images.unsplash.com/photo-1505932794465-147d1f1b2c97?auto=format&fit=crop&w=800&q=80',
+        durationMs: 12500,
+        guestName: 'Grandma Rose',
+        caption: 'My Blessing for Maya & Liam',
+        width: 1280,
+        height: 720,
+        likes: 52,
+        createdAt: minutesAgo(1),
+      },
+    ];
+
+    demoPhotos.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    demoEvent.photoCount = demoPhotos.length;
+    this.photosByEvent.set(demoId, demoPhotos);
   }
 
   async createEvent(input: CreateEventInput): Promise<WeddingEvent> {
@@ -144,6 +383,7 @@ class MemoryStore implements DataStore {
       welcomeMessage: input.welcomeMessage ?? '',
       photoCount: 0,
       createdAt: new Date().toISOString(),
+      themeConfig: {},
     };
 
     this.eventsBySlug.set(slug, event);
@@ -154,6 +394,16 @@ class MemoryStore implements DataStore {
 
   async getEventBySlug(slug: string): Promise<WeddingEvent | null> {
     return this.eventsBySlug.get(slug.toLowerCase()) ?? null;
+  }
+
+  async updateEventTheme(
+    eventId: string,
+    themeConfig: EventThemeConfig
+  ): Promise<WeddingEvent | null> {
+    const event = this.eventsById.get(eventId);
+    if (!event) return null;
+    event.themeConfig = themeConfig;
+    return event;
   }
 
   async listEvents(limit = 12): Promise<WeddingEvent[]> {
@@ -198,12 +448,13 @@ class MemoryStore implements DataStore {
 
     if (cursor) {
       const parsed = decodeCursor(cursor);
-      if (parsed) {
-        const idx = list.findIndex(
-          (p) => p.createdAt < parsed.createdAt || (p.createdAt === parsed.createdAt && p.id < parsed.id)
-        );
-        startIndex = idx === -1 ? list.length : idx;
+      if (!parsed) {
+        throw new InvalidCursorError();
       }
+      const idx = list.findIndex(
+        (p) => p.createdAt < parsed.createdAt || (p.createdAt === parsed.createdAt && p.id < parsed.id)
+      );
+      startIndex = idx === -1 ? list.length : idx;
     }
 
     const items = list.slice(startIndex, startIndex + limit);
@@ -226,6 +477,10 @@ class MemoryStore implements DataStore {
     return photo;
   }
 
+  async ping(): Promise<boolean> {
+    return true;
+  }
+
   async close(): Promise<void> {
     // Nothing to close for in-memory store
   }
@@ -238,9 +493,13 @@ class PostgresStore implements DataStore {
   constructor(redis: Redis | null) {
     this.pool = new Pool({
       connectionString: config.databaseUrl,
+      ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined,
       max: config.databasePoolMax,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
+    });
+    this.pool.on('error', (err) => {
+      console.error('Unexpected Postgres pool error:', err);
     });
     this.redis = redis;
   }
@@ -260,6 +519,10 @@ class PostgresStore implements DataStore {
       photoCount: Number(row.photo_count ?? 0),
       createdAt:
         row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+      themeConfig:
+        row.theme_config && typeof row.theme_config === 'object' && !Array.isArray(row.theme_config)
+          ? (row.theme_config as EventThemeConfig)
+          : {},
     };
   }
 
@@ -313,6 +576,25 @@ class PostgresStore implements DataStore {
     const event = this.mapEvent(result.rows[0]);
     if (this.redis) {
       await this.redis.set(`event:slug:${normalized}`, JSON.stringify(event), 'EX', 60);
+    }
+    return event;
+  }
+
+  async updateEventTheme(
+    eventId: string,
+    themeConfig: EventThemeConfig
+  ): Promise<WeddingEvent | null> {
+    if (!isUuid(eventId)) return null;
+
+    const result = await this.pool.query(
+      'UPDATE events SET theme_config = $1::jsonb WHERE id = $2 RETURNING *',
+      [JSON.stringify(themeConfig), eventId]
+    );
+    if (result.rows.length === 0) return null;
+
+    const event = this.mapEvent(result.rows[0]);
+    if (this.redis) {
+      await this.redis.del(`event:slug:${event.slug}`);
     }
     return event;
   }
@@ -384,7 +666,14 @@ class PostgresStore implements DataStore {
     cursor?: string,
     kind?: MediaKind
   ): Promise<PaginatedPhotosResponse> {
+    if (!isUuid(eventId)) {
+      return { items: [], nextCursor: null, totalCount: 0 };
+    }
+
     const parsed = cursor ? decodeCursor(cursor) : null;
+    if (cursor && !parsed) {
+      throw new InvalidCursorError();
+    }
     const fetchLimit = limit + 1;
 
     const conditions = ['event_id = $1'];
@@ -443,6 +732,10 @@ class PostgresStore implements DataStore {
   }
 
   async likePhoto(eventId: string, photoId: string): Promise<WeddingPhoto | null> {
+    if (!isUuid(eventId) || !isUuid(photoId)) {
+      return null;
+    }
+
     const result = await this.pool.query(
       `UPDATE photos SET likes = likes + 1
        WHERE id = $1 AND event_id = $2
@@ -451,6 +744,15 @@ class PostgresStore implements DataStore {
     );
     if (result.rows.length === 0) return null;
     return this.mapPhoto(result.rows[0]);
+  }
+
+  async ping(): Promise<boolean> {
+    try {
+      await this.pool.query('SELECT 1');
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async close(): Promise<void> {

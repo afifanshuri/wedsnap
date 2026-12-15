@@ -24,6 +24,7 @@ import {
 import type { WeddingPhoto } from '@wedsnap/shared';
 import { uploadPhotoDirect } from '@/lib/api';
 import { useDialogLightDismissFallback } from '@/lib/dialog';
+import { applyPolaroidFilmLook } from '@/lib/polaroidEffect';
 
 interface PolaroidCameraModalProps {
   open: boolean;
@@ -48,9 +49,9 @@ type CameraPhase =
   | 'fallback';
 
 const EJECT_START_OFFSET_MS = 160; // Eject starts as shutter flash fades
-const DEVELOP_START_OFFSET_MS = 940; // 1100ms total from shutter press (160ms + 940ms)
-const EJECT_DURATION_MS = 1500; // 1660ms total from shutter press (160ms + 1500ms)
-const DEVELOP_DURATION_MS = 1800; // 2900ms total from shutter press (1100ms + 1800ms)
+const DEVELOP_START_OFFSET_MS = 1400; // Developing begins smoothly mid-eject
+const EJECT_DURATION_MS = 2800; // Lush motorized 2.8s slide-out
+const DEVELOP_DURATION_MS = 1800; // Full reveal completes shortly after eject
 
 const WEDDING_POSE_PROMPTS = [
   'Toast with your table!',
@@ -132,6 +133,7 @@ async function captureVideoFrameAsFile(
     ctx.scale(-1, 1);
   }
   ctx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
+  applyPolaroidFilmLook(ctx, sw, sh);
 
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob(resolve, 'image/jpeg', 0.92)
@@ -529,7 +531,7 @@ export function PolaroidCameraModal({
   }
 
   function handleSkipDevelop() {
-    if (phase !== 'developing' && !developActive) return;
+    if (phase !== 'ejecting' && phase !== 'developing' && !developActive) return;
     clearTimers();
     setDevelopActive(false);
     setPhase('review');
@@ -605,7 +607,8 @@ export function PolaroidCameraModal({
     onOpenUploadModal();
   }
 
-  const isDevelopingBadgeVisible = phase === 'developing' || (phase === 'ejecting' && developActive);
+  const isDevelopingBadgeVisible =
+    phase === 'ejecting' || phase === 'developing' || developActive;
   const nextTimerLabel =
     timerSeconds === 0 ? '3 seconds' : timerSeconds === 3 ? '5 seconds' : 'off';
   const timerAriaLabel =
@@ -910,8 +913,7 @@ export function PolaroidCameraModal({
             <div className={phase === 'ejecting' ? 'overflow-hidden pt-1' : 'pt-1'}>
               <form ref={reviewFormRef} onSubmit={handlePost}>
                 <div
-                  style={{ boxShadow: 'var(--polaroid-shadow)' }}
-                  className={`rounded-2xl border border-[#e9e2d8] bg-white p-3 pb-5 ${
+                  className={`polaroid-paper-frame polaroid-paper-frame-modal rounded-[3px] p-3 pb-6 sm:p-3.5 sm:pb-7 ${
                     phase === 'ejecting' ? 'animate-polaroid-eject' : ''
                   }`}
                 >
@@ -924,7 +926,7 @@ export function PolaroidCameraModal({
                     aria-label={
                       isDevelopingBadgeVisible ? 'Skip developing animation and reveal photo' : undefined
                     }
-                    className={`relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-[#e9e2d8] bg-[#1f1c1a] ${
+                    className={`polaroid-photo-window relative aspect-[4/3] w-full overflow-hidden rounded-[1px] bg-[#1f1c1a] ${
                       isDevelopingBadgeVisible ? 'cursor-pointer' : ''
                     }`}
                   >
@@ -942,7 +944,9 @@ export function PolaroidCameraModal({
 
                     {isDevelopingBadgeVisible && (
                       <span className="pointer-events-none absolute right-2.5 bottom-2.5 rounded-full bg-[#1f1c1a]/80 px-3 py-1 text-xs font-medium text-[#faf8f5] backdrop-blur-xs">
-                        Developing… tap to reveal
+                        {phase === 'ejecting' && !developActive
+                          ? 'Ejecting… tap to reveal'
+                          : 'Developing… tap to reveal'}
                       </span>
                     )}
                   </div>

@@ -18,6 +18,190 @@ export const createEventSchema = z.object({
 
 export type CreateEventInput = z.infer<typeof createEventSchema>;
 
+export const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
+
+export const ALBUM_TEXTURES = ['linen', 'smooth', 'paper'] as const;
+export type AlbumTexture = (typeof ALBUM_TEXTURES)[number];
+
+export const ALBUM_FONT_STYLES = ['editorial', 'classic', 'modern'] as const;
+export type AlbumFontStyle = (typeof ALBUM_FONT_STYLES)[number];
+
+export const PHOTOBOOTH_FRAME_CORNERS = ['rounded', 'sharp'] as const;
+export type PhotoboothFrameCorners = (typeof PHOTOBOOTH_FRAME_CORNERS)[number];
+
+export const THEME_ASSET_SLOTS = ['cover', 'overlay'] as const;
+export type ThemeAssetSlot = (typeof THEME_ASSET_SLOTS)[number];
+
+// Explicitly excludes image/svg+xml to prevent stored XSS
+export const ALLOWED_THEME_ASSET_MIME_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+] as const;
+
+export const MAX_THEME_ASSET_BYTES = 5 * 1024 * 1024; // 5 MB
+
+export const ALBUM_COVER_COLOR_PRESETS = [
+  '#F5EFE6', // Warm Linen
+  '#E8DFD5', // Champagne
+  '#2C3E35', // Forest Velvet
+  '#5C3A41', // Vintage Burgundy
+  '#1F2937', // Midnight Slate
+  '#D9C5B2', // Sand
+] as const;
+
+const hexColorSchema = z
+  .string()
+  .trim()
+  .regex(HEX_COLOR_REGEX, 'Must be a valid 6-digit hex color (e.g. #F5EFE6)');
+
+// Reject ASCII control characters (0x00-0x1F, 0x7F)
+const safePlainText = (maxLen: number) =>
+  z
+    .string()
+    .trim()
+    .max(maxLen)
+    .refine((v) => !/[\x00-\x1F\x7F]/.test(v), 'Control characters are not allowed');
+
+const themeObjectKeySchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .nullable()
+  .optional();
+
+export const albumThemeInputSchema = z.object({
+  coverColor: hexColorSchema.optional(),
+  spineColor: hexColorSchema.optional(),
+  texture: z.enum(ALBUM_TEXTURES).optional(),
+  fontStyle: z.enum(ALBUM_FONT_STYLES).optional(),
+  coverImageKey: themeObjectKeySchema,
+  subtitle: safePlainText(80).optional(),
+});
+
+export const photoboothThemeInputSchema = z.object({
+  stripBgColor: hexColorSchema.optional(),
+  textColor: hexColorSchema.optional(),
+  frameCorners: z.enum(PHOTOBOOTH_FRAME_CORNERS).optional(),
+  footerText: safePlainText(60).optional(),
+  showDate: z.boolean().optional(),
+  overlayImageKey: themeObjectKeySchema,
+});
+
+export const updateEventThemeSchema = z
+  .object({
+    album: albumThemeInputSchema.optional(),
+    photobooth: photoboothThemeInputSchema.optional(),
+  })
+  .refine((data) => data.album !== undefined || data.photobooth !== undefined, {
+    message: 'At least one of album or photobooth must be provided',
+  });
+
+export type UpdateEventThemeInput = z.infer<typeof updateEventThemeSchema>;
+
+export interface AlbumThemeConfig {
+  coverColor: string;
+  spineColor: string;
+  texture: AlbumTexture;
+  fontStyle: AlbumFontStyle;
+  coverImageKey?: string | null;
+  coverImageUrl?: string | null;
+  subtitle?: string;
+}
+
+export interface PhotoboothThemeConfig {
+  stripBgColor: string;
+  textColor: string;
+  frameCorners: PhotoboothFrameCorners;
+  footerText?: string;
+  showDate: boolean;
+  overlayImageKey?: string | null;
+  overlayImageUrl?: string | null;
+}
+
+export interface EventThemeConfig {
+  album?: Partial<AlbumThemeConfig>;
+  photobooth?: Partial<PhotoboothThemeConfig>;
+}
+
+export interface ResolvedEventThemeConfig {
+  album: AlbumThemeConfig;
+  photobooth: PhotoboothThemeConfig;
+}
+
+export const DEFAULT_EVENT_THEME_CONFIG: ResolvedEventThemeConfig = {
+  album: {
+    coverColor: '#F5EFE6',
+    spineColor: '#D6C7B2',
+    texture: 'linen',
+    fontStyle: 'editorial',
+    coverImageKey: null,
+    coverImageUrl: null,
+    subtitle: '',
+  },
+  photobooth: {
+    stripBgColor: '#FFFFFF',
+    textColor: '#1F2937',
+    frameCorners: 'rounded',
+    footerText: '',
+    showDate: true,
+    overlayImageKey: null,
+    overlayImageUrl: null,
+  },
+};
+
+export const DEFAULT_EVENT_THEME = DEFAULT_EVENT_THEME_CONFIG;
+
+export function resolveEventTheme(raw?: EventThemeConfig | null): ResolvedEventThemeConfig {
+  const album = raw?.album;
+  const photobooth = raw?.photobooth;
+
+  return {
+    album: {
+      coverColor: album?.coverColor ?? DEFAULT_EVENT_THEME_CONFIG.album.coverColor,
+      spineColor: album?.spineColor ?? DEFAULT_EVENT_THEME_CONFIG.album.spineColor,
+      texture: album?.texture ?? DEFAULT_EVENT_THEME_CONFIG.album.texture,
+      fontStyle: album?.fontStyle ?? DEFAULT_EVENT_THEME_CONFIG.album.fontStyle,
+      coverImageKey: album?.coverImageKey ?? DEFAULT_EVENT_THEME_CONFIG.album.coverImageKey,
+      coverImageUrl: album?.coverImageUrl ?? DEFAULT_EVENT_THEME_CONFIG.album.coverImageUrl,
+      subtitle: album?.subtitle ?? DEFAULT_EVENT_THEME_CONFIG.album.subtitle,
+    },
+    photobooth: {
+      stripBgColor: photobooth?.stripBgColor ?? DEFAULT_EVENT_THEME_CONFIG.photobooth.stripBgColor,
+      textColor: photobooth?.textColor ?? DEFAULT_EVENT_THEME_CONFIG.photobooth.textColor,
+      frameCorners: photobooth?.frameCorners ?? DEFAULT_EVENT_THEME_CONFIG.photobooth.frameCorners,
+      footerText: photobooth?.footerText ?? DEFAULT_EVENT_THEME_CONFIG.photobooth.footerText,
+      showDate: photobooth?.showDate ?? DEFAULT_EVENT_THEME_CONFIG.photobooth.showDate,
+      overlayImageKey:
+        photobooth?.overlayImageKey ?? DEFAULT_EVENT_THEME_CONFIG.photobooth.overlayImageKey,
+      overlayImageUrl:
+        photobooth?.overlayImageUrl ?? DEFAULT_EVENT_THEME_CONFIG.photobooth.overlayImageUrl,
+    },
+  };
+}
+
+export const presignThemeAssetSchema = z.object({
+  slot: z.enum(THEME_ASSET_SLOTS),
+  contentType: z.enum(ALLOWED_THEME_ASSET_MIME_TYPES),
+  sizeBytes: z.number().int().positive().max(MAX_THEME_ASSET_BYTES),
+});
+
+export type PresignThemeAssetInput = z.infer<typeof presignThemeAssetSchema>;
+
+export interface PresignedThemeAssetResponse {
+  assetId: string;
+  slot: ThemeAssetSlot;
+  objectKey: string;
+  uploadUrl: string;
+  publicUrl: string;
+  method: 'PUT';
+  headers: Record<string, string>;
+  expiresInSeconds: number;
+}
+
+export type PresignThemeAssetResponse = PresignedThemeAssetResponse;
+
 export interface WeddingEvent {
   id: string;
   slug: string;
@@ -28,6 +212,7 @@ export interface WeddingEvent {
   welcomeMessage: string;
   photoCount: number;
   createdAt: string;
+  themeConfig?: EventThemeConfig;
 }
 
 export const MEDIA_KINDS = ['polaroid', 'photobooth', 'video'] as const;

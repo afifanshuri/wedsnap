@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Aperture,
@@ -10,23 +10,34 @@ import {
   ImagePlus,
   LayoutGrid,
   MapPin,
+  Palette,
   QrCode,
   Radio,
 } from 'lucide-react';
-import type { PaginatedPhotosResponse, WeddingEvent, WeddingPhoto } from '@wedsnap/shared';
+import type {
+  EventThemeConfig,
+  MediaKind,
+  PaginatedPhotosResponse,
+  WeddingEvent,
+  WeddingPhoto,
+} from '@wedsnap/shared';
 import { API_BASE_URL, getPhotos, likePhoto } from '@/lib/api';
+import { DesignStudioModal } from './DesignStudioModal';
 import {
   ExperienceCarousel,
-  ExperienceModeScaffold,
   ExperienceModeSwitcher,
   isExperienceMode,
   type ExperienceMode,
 } from './ExperienceCarousel';
 import { PhotoLightbox } from './PhotoLightbox';
+import { PhotoboothModal } from './PhotoboothModal';
+import { PhotoboothWallView } from './PhotoboothWallView';
 import { PolaroidCameraModal } from './PolaroidCameraModal';
 import { PolaroidCard } from './PolaroidCard';
 import { QrShareModal } from './QrShareModal';
 import { UploadModal } from './UploadModal';
+import { VhsTapeRackView } from './VhsTapeRackView';
+import { VideoRecorderModal } from './VideoRecorderModal';
 import { WeddingAlbumView } from './WeddingAlbumView';
 
 interface GalleryViewProps {
@@ -35,13 +46,38 @@ interface GalleryViewProps {
 }
 
 type GalleryViewMode = 'album' | 'grid';
+type LightboxTarget = { kind: 'polaroid' | 'photobooth'; index: number } | null;
+
+function resolveMediaKind(photo: WeddingPhoto): MediaKind {
+  return photo.mediaKind ?? 'polaroid';
+}
 
 export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
   const [photos, setPhotos] = useState<WeddingPhoto[]>(initialPhotos.items);
   const [pendingAlbumPhotos, setPendingAlbumPhotos] = useState<WeddingPhoto[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(initialPhotos.nextCursor);
+  const [kindCursors, setKindCursors] = useState<Record<MediaKind, string | null>>({
+    polaroid: initialPhotos.nextCursor,
+    photobooth: null,
+    video: null,
+  });
+  const [kindCounts, setKindCounts] = useState<Record<MediaKind, number>>(() => {
+    const polaroidCount = initialPhotos.items.filter(
+      (p) => resolveMediaKind(p) === 'polaroid'
+    ).length;
+    const photoboothCount = initialPhotos.items.filter(
+      (p) => resolveMediaKind(p) === 'photobooth'
+    ).length;
+    const videoCount = initialPhotos.items.filter(
+      (p) => resolveMediaKind(p) === 'video'
+    ).length;
+    return {
+      polaroid: Math.max(polaroidCount, initialPhotos.totalCount - photoboothCount - videoCount),
+      photobooth: photoboothCount,
+      video: videoCount,
+    };
+  });
   const [totalCount, setTotalCount] = useState<number>(initialPhotos.totalCount);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingMoreKind, setLoadingMoreKind] = useState<MediaKind | null>(null);
   const [liveConnected, setLiveConnected] = useState(false);
 
   const [experienceMode, setExperienceMode] = useState<ExperienceMode>('polaroid');
@@ -49,17 +85,98 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
   const [albumPage, setAlbumPage] = useState(0);
   const [justStuckPhotoId, setJustStuckPhotoId] = useState<string | null>(null);
   const [stickRequestVersion, setStickRequestVersion] = useState(0);
+  const [justPinnedStripId, setJustPinnedStripId] = useState<string | null>(null);
+  const [justSlidTapeId, setJustSlidTapeId] = useState<string | null>(null);
 
   const [polaroidOpen, setPolaroidOpen] = useState(false);
+  const [photoboothOpen, setPhotoboothOpen] = useState(false);
+  const [videoOpen, setVideoOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [designOpen, setDesignOpen] = useState(false);
+  const [themeConfig, setThemeConfig] = useState<EventThemeConfig | undefined>(
+    event.themeConfig
+  );
+  const [designToast, setDesignToast] = useState<string | null>(null);
+  const [lightboxTarget, setLightboxTarget] = useState<LightboxTarget>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const viewModeRef = useRef<GalleryViewMode>(viewMode);
   const albumPageRef = useRef<number>(albumPage);
   const knownIdsRef = useRef<Set<string>>(new Set(initialPhotos.items.map((p) => p.id)));
   const stickTimerRef = useRef<number | null>(null);
+  const arrivalTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const liveEvent = useMemo<WeddingEvent>(
+    () => ({ ...event, themeConfig }),
+    [event, themeConfig]
+  );
+
+  const polaroidPhotos = useMemo(
+    () => photos.filter((p) => resolveMediaKind(p) === 'polaroid'),
+    [photos]
+  );
+  const photoboothPhotos = useMemo(
+    () => photos.filter((p) => resolveMediaKind(p) === 'photobooth'),
+    [photos]
+  );
+  const videoPhotos = useMemo(
+    () => photos.filter((p) => resolveMediaKind(p) === 'video'),
+    [photos]
+  );
+
+  // Hydrate per-kind collections & counts so Photobooth Wall and VHS Tape Rack are always in sync
+  useEffect(() => {
+    let cancelled = false;
+
+    Promise.all([
+      getPhotos(event.slug, undefined, 24, 'polaroid'),
+      getPhotos(event.slug, undefined, 24, 'photobooth'),
+      getPhotos(event.slug, undefined, 24, 'video'),
+    ])
+      .then(([polaroidPage, boothPage, videoPage]) => {
+        if (cancelled) return;
+
+        setKindCursors({
+          polaroid: polaroidPage.nextCursor,
+          photobooth: boothPage.nextCursor,
+          video: videoPage.nextCursor,
+        });
+        setKindCounts({
+          polaroid: polaroidPage.totalCount,
+          photobooth: boothPage.totalCount,
+          video: videoPage.totalCount,
+        });
+        setTotalCount(
+          polaroidPage.totalCount + boothPage.totalCount + videoPage.totalCount
+        );
+
+        const combined = [
+          ...polaroidPage.items,
+          ...boothPage.items,
+          ...videoPage.items,
+        ];
+        setPhotos((prev) => {
+          const existing = new Set(prev.map((p) => p.id));
+          const additions = combined.filter((p) => !existing.has(p.id));
+          if (additions.length === 0) return prev;
+          for (const item of additions) {
+            knownIdsRef.current.add(item.id);
+          }
+          return [...prev, ...additions].sort(
+            (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+          );
+        });
+      })
+      .catch(() => {
+        // Keep initial SSR items if background hydration fails
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [event.slug]);
 
   useEffect(() => {
     const param = new URLSearchParams(window.location.search).get('mode');
@@ -90,16 +207,24 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
         setPolaroidOpen(true);
         return;
       }
-      const prefersReduced =
-        typeof window !== 'undefined' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      stageRef.current?.scrollIntoView({
-        behavior: prefersReduced ? 'auto' : 'smooth',
-        block: 'start',
-      });
+      if (mode === 'photobooth') {
+        setPhotoboothOpen(true);
+        return;
+      }
+      setVideoOpen(true);
     },
     [handleSelectExperienceMode]
   );
+
+  const scrollStageIntoView = useCallback(() => {
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    stageRef.current?.scrollIntoView({
+      behavior: prefersReduced ? 'auto' : 'smooth',
+      block: 'start',
+    });
+  }, []);
 
   useEffect(() => {
     viewModeRef.current = viewMode;
@@ -113,6 +238,12 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
     return () => {
       if (stickTimerRef.current !== null) {
         window.clearTimeout(stickTimerRef.current);
+      }
+      if (arrivalTimerRef.current !== null) {
+        window.clearTimeout(arrivalTimerRef.current);
+      }
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
       }
     };
   }, []);
@@ -140,7 +271,9 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
   const prependUniquePhoto = useCallback((incoming: WeddingPhoto) => {
     if (knownIdsRef.current.has(incoming.id)) return;
     knownIdsRef.current.add(incoming.id);
+    const kind = resolveMediaKind(incoming);
     setTotalCount((c) => c + 1);
+    setKindCounts((prev) => ({ ...prev, [kind]: prev[kind] + 1 }));
     setPhotos((prev) => (prev.some((p) => p.id === incoming.id) ? prev : [incoming, ...prev]));
   }, []);
 
@@ -165,13 +298,51 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
     [flushPendingPhotos, handleSelectExperienceMode, prependUniquePhoto]
   );
 
+  const handlePhotoboothUploaded = useCallback(
+    (createdStrip: WeddingPhoto) => {
+      prependUniquePhoto(createdStrip);
+      handleSelectExperienceMode('photobooth');
+      setJustPinnedStripId(createdStrip.id);
+      scrollStageIntoView();
+
+      if (arrivalTimerRef.current !== null) {
+        window.clearTimeout(arrivalTimerRef.current);
+      }
+      arrivalTimerRef.current = window.setTimeout(() => {
+        setJustPinnedStripId(null);
+        arrivalTimerRef.current = null;
+      }, 900);
+    },
+    [handleSelectExperienceMode, prependUniquePhoto, scrollStageIntoView]
+  );
+
+  const handleVideoUploaded = useCallback(
+    (createdTape: WeddingPhoto) => {
+      prependUniquePhoto(createdTape);
+      handleSelectExperienceMode('video');
+      setJustSlidTapeId(createdTape.id);
+      scrollStageIntoView();
+
+      if (arrivalTimerRef.current !== null) {
+        window.clearTimeout(arrivalTimerRef.current);
+      }
+      arrivalTimerRef.current = window.setTimeout(() => {
+        setJustSlidTapeId(null);
+        arrivalTimerRef.current = null;
+      }, 900);
+    },
+    [handleSelectExperienceMode, prependUniquePhoto, scrollStageIntoView]
+  );
+
   const handleIncomingSsePhoto = useCallback((incoming: WeddingPhoto) => {
     if (knownIdsRef.current.has(incoming.id)) return;
     knownIdsRef.current.add(incoming.id);
+    const kind = resolveMediaKind(incoming);
     setTotalCount((c) => c + 1);
+    setKindCounts((prev) => ({ ...prev, [kind]: prev[kind] + 1 }));
 
     // Keep inner album spreads anchored while notifying guest non-jarringly
-    if (viewModeRef.current === 'album' && albumPageRef.current > 0) {
+    if (kind === 'polaroid' && viewModeRef.current === 'album' && albumPageRef.current > 0) {
       setPendingAlbumPhotos((prev) =>
         prev.some((p) => p.id === incoming.id) ? prev : [incoming, ...prev]
       );
@@ -236,6 +407,19 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
       }
     });
 
+    source.addEventListener('event.themeUpdated', (e) => {
+      try {
+        const data = JSON.parse((e as MessageEvent).data) as {
+          themeConfig?: EventThemeConfig;
+        };
+        if (data.themeConfig) {
+          setThemeConfig(data.themeConfig);
+        }
+      } catch {
+        // Ignore malformed event
+      }
+    });
+
     source.onerror = () => setLiveConnected(false);
 
     return () => {
@@ -243,11 +427,12 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
     };
   }, [event.slug, handleIncomingSsePhoto]);
 
-  async function loadMore() {
-    if (!nextCursor || loadingMore) return;
-    setLoadingMore(true);
+  async function loadMore(kind: MediaKind) {
+    const cursor = kindCursors[kind];
+    if (!cursor || loadingMoreKind !== null) return;
+    setLoadingMoreKind(kind);
     try {
-      const page = await getPhotos(event.slug, nextCursor, 24);
+      const page = await getPhotos(event.slug, cursor, 24, kind);
       setPhotos((prev) => {
         const existing = new Set(prev.map((p) => p.id));
         const nextItems = page.items.filter((p) => !existing.has(p.id));
@@ -256,10 +441,10 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
         }
         return [...prev, ...nextItems];
       });
-      setNextCursor(page.nextCursor);
-      setTotalCount(page.totalCount);
+      setKindCursors((prev) => ({ ...prev, [kind]: page.nextCursor }));
+      setKindCounts((prev) => ({ ...prev, [kind]: page.totalCount }));
     } finally {
-      setLoadingMore(false);
+      setLoadingMoreKind(null);
     }
   }
 
@@ -281,8 +466,30 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
     }
   }
 
-  const activePhoto = activeIndex !== null ? photos[activeIndex] ?? null : null;
-  const anyModalOpen = polaroidOpen || uploadOpen || qrOpen || activeIndex !== null;
+  const lightboxCollection =
+    lightboxTarget?.kind === 'photobooth' ? photoboothPhotos : polaroidPhotos;
+  const activePhoto =
+    lightboxTarget !== null ? lightboxCollection[lightboxTarget.index] ?? null : null;
+  const anyModalOpen =
+    polaroidOpen ||
+    photoboothOpen ||
+    videoOpen ||
+    uploadOpen ||
+    qrOpen ||
+    designOpen ||
+    lightboxTarget !== null;
+
+  const handleDesignSaved = useCallback((updatedEvent: WeddingEvent) => {
+    setThemeConfig(updatedEvent.themeConfig);
+    setDesignToast('Design saved! Your Album Cover and Photobooth Strip are now live.');
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setDesignToast(null);
+      toastTimerRef.current = null;
+    }, 4000);
+  }, []);
   const isAlbumView = viewMode === 'album';
 
   return (
@@ -301,6 +508,16 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
               />
               {liveConnected ? 'Live feed' : 'Connecting…'}
             </span>
+
+            <button
+              type="button"
+              onClick={() => setDesignOpen(true)}
+              aria-label="Customize Design"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-[#dfd5c8] bg-white px-2.5 py-2 text-xs font-medium text-[#1f1c1a] transition hover:bg-[#faf8f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] sm:px-4 sm:text-sm"
+            >
+              <Palette className="h-4 w-4 shrink-0 text-[#b86b52]" aria-hidden="true" />
+              <span className="hidden sm:inline">Customize Design</span>
+            </button>
 
             <button
               type="button"
@@ -336,6 +553,16 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
           </div>
         </div>
       </header>
+
+      {designToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed right-4 bottom-5 left-4 z-40 mx-auto max-w-md rounded-2xl border border-[#dfd5c8] bg-[#1f1c1a] px-4 py-3 text-center text-xs font-medium text-[#faf8f5] shadow-xl sm:text-sm"
+        >
+          {designToast}
+        </div>
+      )}
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         <section className="mb-5 text-center sm:mb-6">
@@ -374,14 +601,14 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
             activeMode={experienceMode}
             onSelectMode={handleSelectExperienceMode}
             onLaunchMode={handleLaunchExperienceMode}
-            counts={{ polaroid: totalCount }}
+            counts={kindCounts}
           />
         </div>
 
         <ExperienceModeSwitcher
           activeMode={experienceMode}
           onSelectMode={handleSelectExperienceMode}
-          counts={{ polaroid: totalCount }}
+          counts={kindCounts}
         />
 
         <div
@@ -389,12 +616,12 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
           ref={stageRef}
           role="tabpanel"
           aria-labelledby={`mode-tab-${experienceMode}`}
-          className="scroll-mt-20 pt-6 sm:pt-8"
+          className="scroll-mt-24 pt-6 sm:pt-8"
         >
           {experienceMode === 'polaroid' ? (
             <>
-              {photos.length > 0 && (
-                <div className="mb-6 flex justify-center">
+              {polaroidPhotos.length > 0 && (
+                <div className="mt-4 mb-6 flex justify-center pt-3">
                   <div
                     role="group"
                     aria-label="Gallery view mode"
@@ -432,7 +659,7 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
                 </div>
               )}
 
-              {photos.length === 0 ? (
+              {polaroidPhotos.length === 0 ? (
                 <div className="rounded-3xl border border-dashed border-[#dfd5c8] bg-white px-6 py-16 text-center">
                   <Camera className="mx-auto h-10 w-10 text-[#b86b52]" aria-hidden="true" />
                   <h2 className="font-serif-display mt-4 text-2xl font-semibold text-[#1f1c1a]">
@@ -462,19 +689,21 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
                 </div>
               ) : isAlbumView ? (
                 <WeddingAlbumView
-                  event={event}
-                  photos={photos}
-                  totalCount={totalCount}
-                  nextCursor={nextCursor}
-                  loadingMore={loadingMore}
+                  event={liveEvent}
+                  photos={polaroidPhotos}
+                  totalCount={kindCounts.polaroid}
+                  nextCursor={kindCursors.polaroid}
+                  loadingMore={loadingMoreKind === 'polaroid'}
                   pendingNewCount={pendingAlbumPhotos.length}
                   modalOpen={anyModalOpen}
                   justStuckPhotoId={justStuckPhotoId}
                   stickRequestVersion={stickRequestVersion}
                   onClearJustStuck={clearJustStuck}
                   onJumpToNewest={flushPendingPhotos}
-                  onLoadMore={loadMore}
-                  onSelectPhoto={setActiveIndex}
+                  onLoadMore={() => loadMore('polaroid')}
+                  onSelectPhoto={(index) =>
+                    setLightboxTarget({ kind: 'polaroid', index })
+                  }
                   onLike={handleLike}
                   onOpenPolaroid={() => setPolaroidOpen(true)}
                   onPageChange={handleAlbumPageChange}
@@ -482,38 +711,61 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
               ) : (
                 <>
                   <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                    {photos.map((photo, index) => (
+                    {polaroidPhotos.map((photo, index) => (
                       <PolaroidCard
                         key={photo.id}
                         photo={photo}
                         variant="grid"
                         priority={index < 2}
-                        onSelect={() => setActiveIndex(index)}
+                        onSelect={() =>
+                          setLightboxTarget({ kind: 'polaroid', index })
+                        }
                         onLike={handleLike}
                       />
                     ))}
                   </div>
 
-                  {nextCursor && (
+                  {kindCursors.polaroid && (
                     <div className="mt-10 text-center">
                       <button
                         type="button"
-                        onClick={loadMore}
-                        disabled={loadingMore}
+                        onClick={() => loadMore('polaroid')}
+                        disabled={loadingMoreKind === 'polaroid'}
                         className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-[#dfd5c8] bg-white px-7 py-2.5 text-sm font-medium text-[#1f1c1a] transition hover:bg-[#faf8f5] disabled:opacity-60"
                       >
-                        {loadingMore ? 'Loading more memories…' : 'Load More Photos'}
+                        {loadingMoreKind === 'polaroid'
+                          ? 'Loading more memories…'
+                          : 'Load More Photos'}
                       </button>
                     </div>
                   )}
                 </>
               )}
             </>
-          ) : (
-            <ExperienceModeScaffold
-              mode={experienceMode}
+          ) : experienceMode === 'photobooth' ? (
+            <PhotoboothWallView
               coupleNames={event.coupleNames}
-              onReturnToPolaroid={() => handleSelectExperienceMode('polaroid')}
+              strips={photoboothPhotos}
+              justPinnedId={justPinnedStripId}
+              nextCursor={kindCursors.photobooth}
+              loadingMore={loadingMoreKind === 'photobooth'}
+              onLoadMore={() => loadMore('photobooth')}
+              onSelectStrip={(index) =>
+                setLightboxTarget({ kind: 'photobooth', index })
+              }
+              onLike={handleLike}
+              onOpenBooth={() => setPhotoboothOpen(true)}
+            />
+          ) : (
+            <VhsTapeRackView
+              coupleNames={event.coupleNames}
+              tapes={videoPhotos}
+              justSlidId={justSlidTapeId}
+              nextCursor={kindCursors.video}
+              loadingMore={loadingMoreKind === 'video'}
+              onLoadMore={() => loadMore('video')}
+              onLike={handleLike}
+              onOpenRecorder={() => setVideoOpen(true)}
             />
           )}
         </div>
@@ -528,6 +780,32 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
           setPolaroidOpen(false);
           setUploadOpen(true);
         }}
+      />
+
+      <PhotoboothModal
+        open={photoboothOpen}
+        onClose={() => setPhotoboothOpen(false)}
+        slug={event.slug}
+        coupleNames={event.coupleNames}
+        eventDate={event.eventDate}
+        themeConfig={themeConfig}
+        onUploaded={handlePhotoboothUploaded}
+      />
+
+      <DesignStudioModal
+        open={designOpen}
+        onClose={() => setDesignOpen(false)}
+        event={liveEvent}
+        totalCount={kindCounts.polaroid}
+        onSaved={handleDesignSaved}
+      />
+
+      <VideoRecorderModal
+        open={videoOpen}
+        onClose={() => setVideoOpen(false)}
+        slug={event.slug}
+        coupleNames={event.coupleNames}
+        onUploaded={handleVideoUploaded}
       />
 
       <UploadModal
@@ -546,13 +824,24 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
 
       <PhotoLightbox
         photo={activePhoto}
-        onClose={() => setActiveIndex(null)}
-        onPrev={() => setActiveIndex((i) => (i !== null && i > 0 ? i - 1 : i))}
-        onNext={() =>
-          setActiveIndex((i) => (i !== null && i < photos.length - 1 ? i + 1 : i))
+        onClose={() => setLightboxTarget(null)}
+        onPrev={() =>
+          setLightboxTarget((curr) =>
+            curr && curr.index > 0 ? { ...curr, index: curr.index - 1 } : curr
+          )
         }
-        hasPrev={activeIndex !== null && activeIndex > 0}
-        hasNext={activeIndex !== null && activeIndex < photos.length - 1}
+        onNext={() =>
+          setLightboxTarget((curr) =>
+            curr && curr.index < lightboxCollection.length - 1
+              ? { ...curr, index: curr.index + 1 }
+              : curr
+          )
+        }
+        hasPrev={lightboxTarget !== null && lightboxTarget.index > 0}
+        hasNext={
+          lightboxTarget !== null &&
+          lightboxTarget.index < lightboxCollection.length - 1
+        }
         onLike={handleLike}
       />
     </div>

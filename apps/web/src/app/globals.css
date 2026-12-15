@@ -73,6 +73,31 @@ dialog.polaroid-dialog:modal {
   overflow-y: auto;
 }
 
+dialog.photobooth-dialog:modal {
+  max-width: min(96vw, 44rem);
+  max-height: 94dvh;
+  overflow-y: auto;
+}
+
+dialog.vcr-dialog:modal {
+  max-width: min(95vw, 38rem);
+  max-height: 94dvh;
+  overflow-y: auto;
+}
+
+dialog.design-studio-dialog:modal {
+  max-width: min(96vw, 36rem);
+  max-height: 94dvh;
+  overflow: hidden;
+}
+
+@media (min-width: 1024px) {
+  dialog.design-studio-dialog:modal {
+    max-width: min(96vw, 68rem);
+    max-height: 92dvh;
+  }
+}
+
 /* Warm analog studio speckled cardstock surface (pure CSS, zero network assets) */
 .studio-cardstock {
   background-color: var(--studio-cardstock-bg);
@@ -115,6 +140,17 @@ dialog::backdrop {
   }
 }
 
+@keyframes photobooth-eject {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0.98;
+  }
+  100% {
+    transform: translateY(0%);
+    opacity: 1;
+  }
+}
+
 @keyframes polaroid-develop {
   0% {
     filter: brightness(0.26) contrast(0.75) saturate(0.15) sepia(0.35) blur(8px);
@@ -151,7 +187,12 @@ dialog::backdrop {
   }
 
   .animate-polaroid-eject {
-    animation: polaroid-eject 1500ms cubic-bezier(0.22, 0.68, 0.25, 1) forwards;
+    animation: polaroid-eject 2800ms cubic-bezier(0.18, 0.72, 0.22, 1) forwards;
+    will-change: transform, opacity;
+  }
+
+  .animate-photobooth-eject {
+    animation: photobooth-eject 3200ms cubic-bezier(0.18, 0.72, 0.22, 1) forwards;
     will-change: transform, opacity;
   }
 
@@ -171,7 +212,8 @@ dialog::backdrop {
     opacity: 0;
   }
 
-  .animate-polaroid-eject {
+  .animate-polaroid-eject,
+  .animate-photobooth-eject {
     transform: none;
     opacity: 1;
   }
@@ -186,6 +228,11 @@ dialog::backdrop {
 .album-stage {
   perspective: 1800px;
   perspective-origin: 50% 50%;
+}
+
+.album-book-slide {
+  transform-style: preserve-3d;
+  will-change: transform;
 }
 
 .album-book-shadow {
@@ -209,6 +256,24 @@ dialog::backdrop {
       transparent 1px,
       transparent 4px
     );
+}
+
+.album-cover-smooth {
+  background-color: var(--album-cover-bg);
+  background-image: radial-gradient(
+    circle at 18% 12%,
+    rgba(255, 255, 255, 0.14) 0%,
+    transparent 56%
+  );
+}
+
+.album-cover-paper {
+  background-color: var(--album-cover-bg);
+  background-image:
+    radial-gradient(rgba(116, 102, 88, 0.12) 1px, transparent 1px),
+    radial-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1px);
+  background-size: 18px 18px, 29px 29px;
+  background-position: 0 0, 9px 11px;
 }
 
 .album-paper-edge-right {
@@ -253,31 +318,87 @@ dialog::backdrop {
 
 .album-leaf {
   transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.album-leaf-origin-left {
   transform-origin: left center;
 }
 
-.album-leaf-active {
-  will-change: transform;
+.album-leaf-origin-right {
+  transform-origin: right center;
 }
 
 .album-leaf-face {
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
+  transform: translateZ(0);
 }
 
 .album-leaf-back {
-  transform: rotateY(180deg);
+  transform: rotateY(180deg) translateZ(0);
 }
 
 .album-curl-shade {
   background: linear-gradient(
     to right,
-    rgba(31, 28, 26, 0) 0%,
-    rgba(31, 28, 26, 0.18) 38%,
-    rgba(255, 253, 249, 0.22) 62%,
+    rgba(31, 28, 26, 0.22) 0%,
+    rgba(31, 28, 26, 0.08) 18%,
+    rgba(255, 253, 249, 0.2) 52%,
+    rgba(31, 28, 26, 0.06) 84%,
     rgba(31, 28, 26, 0) 100%
   );
   will-change: opacity;
+}
+
+.album-curl-shade-reverse {
+  background: linear-gradient(
+    to left,
+    rgba(31, 28, 26, 0.22) 0%,
+    rgba(31, 28, 26, 0.08) 18%,
+    rgba(255, 253, 249, 0.2) 52%,
+    rgba(31, 28, 26, 0.06) 84%,
+    rgba(31, 28, 26, 0) 100%
+  );
+  will-change: opacity;
+}
+
+@keyframes album-turn-shadow-arc {
+  0% {
+    opacity: 0;
+  }
+  42% {
+    opacity: 0.82;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes album-under-shadow-reveal {
+  0% {
+    opacity: 0.24;
+  }
+  60% {
+    opacity: 0.08;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .album-turn-shadow-arc {
+    animation-name: album-turn-shadow-arc;
+    animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+    animation-fill-mode: both;
+  }
+
+  .album-under-shadow-reveal {
+    animation-name: album-under-shadow-reveal;
+    animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+    animation-fill-mode: both;
+  }
 }
 
 .album-mount-tl {
@@ -399,7 +520,7 @@ dialog::backdrop {
 }
 
 .album-reduced-fade {
-  animation: album-reduced-fade 180ms ease-out forwards;
+  animation: album-reduced-fade 160ms ease-out forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -409,6 +530,11 @@ dialog::backdrop {
 
   .album-leaf {
     transform-style: flat;
+  }
+
+  .album-book-slide {
+    transform-style: flat;
+    transition: none !important;
   }
 
   .album-polaroid-tilt,
@@ -443,7 +569,8 @@ dialog::backdrop {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .experience-carousel-track {
+  .experience-carousel-track,
+  .booth-carousel-track {
     scroll-behavior: smooth;
   }
 
@@ -472,4 +599,478 @@ dialog::backdrop {
       transparent 1px,
       transparent 7px
     );
+}
+
+/* Realistic Instax / Polaroid instant-film paper frame (FE-16) */
+.polaroid-paper-frame {
+  position: relative;
+  border-radius: 3px;
+  border: 1px solid #e2dcd3;
+  background-color: #f9f8f6;
+  background-image: linear-gradient(180deg, #faf9f7 0%, #f5f3ef 72%, #f1efeb 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    inset 1px 0 0 rgba(255, 255, 255, 0.55),
+    inset -1px 0 0 rgba(31, 28, 26, 0.04),
+    inset 0 -2px 2px rgba(24, 20, 17, 0.16),
+    0 2px 6px -1px rgba(31, 28, 26, 0.12),
+    0 1px 2px rgba(31, 28, 26, 0.08);
+}
+
+.polaroid-paper-frame-album {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    inset 1px 0 0 rgba(255, 255, 255, 0.55),
+    inset -1px 0 0 rgba(31, 28, 26, 0.04),
+    inset 0 -2px 2px rgba(24, 20, 17, 0.18),
+    0 12px 24px -10px rgba(31, 28, 26, 0.3),
+    0 2px 4px rgba(31, 28, 26, 0.1);
+}
+
+.polaroid-paper-frame-modal {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    inset 1px 0 0 rgba(255, 255, 255, 0.55),
+    inset -1px 0 0 rgba(31, 28, 26, 0.04),
+    inset 0 -2.5px 3px rgba(24, 20, 17, 0.18),
+    0 18px 40px -12px rgba(31, 28, 26, 0.28),
+    0 2px 6px rgba(31, 28, 26, 0.1);
+}
+
+/* Subtle embossed horizontal chemical-pod seam line across the lower chin */
+.polaroid-paper-frame::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 10px;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(31, 28, 26, 0.075) 0%,
+    rgba(31, 28, 26, 0.075) 50%,
+    rgba(255, 255, 255, 0.88) 50%,
+    rgba(255, 255, 255, 0.88) 100%
+  );
+}
+
+.polaroid-paper-frame-scrapbook::after {
+  bottom: 6px;
+}
+
+/* Recessed instant-film photo window with crisp inner corners & inset depth shadow */
+.polaroid-photo-window {
+  position: relative;
+  border-radius: 1px;
+}
+
+.polaroid-photo-window::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 1px 3px rgba(0, 0, 0, 0.28),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+
+/* 4-Cut Photobooth Wall & VHS Tape Rack GPU-only motion (FE-8 / FE-9 / FE-15) */
+.booth-strip-card {
+  transform-origin: top center;
+  transform: rotate(calc(var(--strip-tilt, 0deg) + var(--strip-swing, 0deg)));
+}
+
+@keyframes booth-pin-settle {
+  0% {
+    transform: translateY(-18px) scale(1.06) rotate(var(--strip-tilt, 0deg));
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1) rotate(var(--strip-tilt, 0deg));
+    opacity: 1;
+  }
+}
+
+/* Compartmentalized Wooden Cassette Display Rack & Face-Forward Retro Cassette (FE-18) */
+.cassette-rack-frame {
+  background-color: #c89b68;
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(112, 70, 32, 0.06) 0px,
+      rgba(112, 70, 32, 0.06) 2px,
+      transparent 2px,
+      transparent 10px
+    ),
+    linear-gradient(180deg, #dcb484 0%, #c89a67 52%, #b4834e 100%);
+  box-shadow:
+    0 22px 42px -16px rgba(54, 34, 15, 0.36),
+    0 6px 14px -4px rgba(54, 34, 15, 0.18),
+    inset 0 2px 0 rgba(255, 245, 228, 0.55),
+    inset 0 -2px 0 rgba(96, 60, 26, 0.38);
+}
+
+.cassette-rack-dividers {
+  background-color: #9e7142;
+  background-image: linear-gradient(180deg, #b88a58 0%, #996c3e 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 242, 220, 0.35),
+    inset 0 -1px 0 rgba(62, 37, 14, 0.45);
+}
+
+.cassette-cubby-slot {
+  background-color: #a47646;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(82, 49, 20, 0.055) 0px,
+      rgba(82, 49, 20, 0.055) 1px,
+      transparent 1px,
+      transparent 7px
+    ),
+    linear-gradient(
+      180deg,
+      rgba(56, 33, 12, 0.34) 0%,
+      rgba(150, 105, 58, 0.08) 26%,
+      rgba(128, 86, 44, 0.06) 76%,
+      rgba(56, 33, 12, 0.36) 100%
+    );
+  box-shadow:
+    inset 0 12px 18px -8px rgba(42, 24, 9, 0.58),
+    inset 10px 0 14px -8px rgba(42, 24, 9, 0.44),
+    inset -10px 0 14px -8px rgba(42, 24, 9, 0.44),
+    inset 0 -8px 12px -6px rgba(42, 24, 9, 0.48),
+    0 1px 0 rgba(255, 242, 220, 0.28);
+}
+
+.cassette-shell {
+  background-color: #1c1a18;
+  background-image:
+    radial-gradient(circle at 22% 14%, rgba(255, 255, 255, 0.06) 0%, transparent 55%),
+    linear-gradient(180deg, #272421 0%, #1c1a18 44%, #151311 100%);
+  box-shadow:
+    0 10px 20px -6px rgba(24, 15, 7, 0.56),
+    0 2px 6px rgba(24, 15, 7, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.65);
+}
+
+.cassette-label-clip {
+  clip-path: polygon(3.5% 0%, 96.5% 0%, 100% 7.5%, 100% 100%, 0% 100%, 0% 7.5%);
+}
+
+.cassette-ruled-paper {
+  background-color: #f8f3e6;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 16px,
+    rgba(31, 28, 26, 0.17) 16px,
+    rgba(31, 28, 26, 0.17) 17px
+  );
+}
+
+.cassette-bridge {
+  clip-path: polygon(6.5% 0%, 93.5% 0%, 100% 100%, 0% 100%);
+  background-image: linear-gradient(180deg, #35302c 0%, #201d1a 58%, #141210 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 -1px 3px rgba(0, 0, 0, 0.55);
+}
+
+/* Flat Layered Circular Cassette Carousel & Retro CRT TV + VCR Deck (FE-20 / UX-8) */
+.cassette-carousel-stage {
+  position: relative;
+}
+
+.cassette-carousel-slot {
+  will-change: transform, opacity;
+}
+
+.cassette-card-active .cassette-shell {
+  box-shadow:
+    0 20px 36px -10px rgba(24, 15, 7, 0.52),
+    0 6px 14px -4px rgba(24, 15, 7, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.65);
+}
+
+.cassette-shelf-shadow {
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    rgba(42, 26, 12, 0.34) 0%,
+    rgba(42, 26, 12, 0.12) 56%,
+    transparent 78%
+  );
+}
+
+.cassette-shelf-bar {
+  background: linear-gradient(180deg, #d7b082 0%, #bf905d 58%, #9b6d3d 100%);
+  box-shadow:
+    0 4px 10px -2px rgba(48, 28, 10, 0.28),
+    inset 0 1px 0 rgba(255, 245, 228, 0.55),
+    inset 0 -1px 0 rgba(78, 46, 18, 0.42);
+}
+
+/* Stacked Retro CRT TV & VCR Deck Animations (GPU-only transform/opacity) */
+.vcr-slot-flap {
+  transform-origin: top center;
+  transform: scaleY(1);
+}
+
+.vcr-slot-flap-open {
+  transform: scaleY(0.14);
+}
+
+.crt-scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.12) 0px,
+    rgba(255, 255, 255, 0.12) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+@keyframes vcr-tape-insert {
+  0% {
+    transform: translate3d(0, 36px, 0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, -108%, 0) scale(0.92);
+    opacity: 1;
+  }
+}
+
+@keyframes vcr-tape-eject {
+  0% {
+    transform: translate3d(0, -108%, 0) scale(0.92);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 36px, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes vcr-led-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes crt-power-bloom {
+  0% {
+    transform: scaleX(0.08) scaleY(0.015);
+    opacity: 0.95;
+    background: #eefdf2;
+  }
+  35% {
+    transform: scaleX(1) scaleY(0.025);
+    opacity: 0.95;
+    background: #dffce7;
+  }
+  75% {
+    transform: scaleX(1) scaleY(1);
+    opacity: 0.42;
+    background: #c7f9d4;
+  }
+  100% {
+    transform: scaleX(1) scaleY(1);
+    opacity: 0;
+    background: #ffffff;
+  }
+}
+
+@keyframes crt-power-collapse {
+  0% {
+    transform: scaleX(1) scaleY(1);
+    opacity: 0.35;
+    background: #dffce7;
+  }
+  55% {
+    transform: scaleX(1) scaleY(0.025);
+    opacity: 0.95;
+    background: #eefdf2;
+  }
+  100% {
+    transform: scaleX(0.04) scaleY(0.01);
+    opacity: 0;
+    background: #ffffff;
+  }
+}
+
+@keyframes cassette-slide-in {
+  0% {
+    transform: translateY(-20px) scale(0.95);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes cassette-reel-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes vhs-rec-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.28;
+  }
+}
+
+.cassette-card {
+  transform: translateY(0) scale(1);
+}
+
+.cassette-card:hover,
+.cassette-card:focus-visible {
+  transform: translateY(-6px) scale(1.02);
+}
+
+.cassette-card:hover .cassette-shell,
+.cassette-card:focus-visible .cassette-shell {
+  box-shadow:
+    0 20px 30px -8px rgba(24, 15, 7, 0.62),
+    0 6px 12px -2px rgba(24, 15, 7, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.65);
+}
+
+.cassette-card-pulled,
+.cassette-card-pulled:hover,
+.cassette-card-pulled:focus-visible {
+  transform: translateY(-14px) scale(1.06);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .booth-strip-card {
+    transition:
+      translate 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      scale 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+
+  .booth-strip-card:hover,
+  .booth-strip-card:focus-within {
+    translate: 0 -4px;
+    scale: 1.02;
+  }
+
+  .booth-pin-settle {
+    animation: booth-pin-settle 550ms cubic-bezier(0.22, 1.08, 0.36, 1) both;
+    will-change: transform, opacity;
+  }
+
+  .cassette-card {
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+
+  .cassette-shell {
+    transition: box-shadow 220ms ease-out;
+  }
+
+  .cassette-slide-in {
+    animation: cassette-slide-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    will-change: transform, opacity;
+  }
+
+  .cassette-card:hover .cassette-reel-gear,
+  .cassette-card:focus-visible .cassette-reel-gear,
+  .cassette-card-pulled .cassette-reel-gear {
+    animation: cassette-reel-spin 3.2s linear infinite;
+    will-change: transform;
+  }
+
+  .vhs-rec-pulse {
+    animation: vhs-rec-pulse 1s ease-in-out infinite;
+  }
+
+  .vcr-slot-flap {
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+
+  .vcr-tape-insert {
+    animation: vcr-tape-insert 1700ms cubic-bezier(0.28, 0.08, 0.22, 1) 350ms both;
+    will-change: transform;
+  }
+
+  .vcr-tape-eject {
+    animation: vcr-tape-eject 1300ms cubic-bezier(0.22, 0.82, 0.28, 1) 120ms both;
+    will-change: transform;
+  }
+
+  .vcr-led-blink {
+    animation: vcr-led-blink 460ms ease-in-out infinite;
+    will-change: opacity;
+  }
+
+  .crt-power-bloom {
+    animation: crt-power-bloom 450ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    will-change: transform, opacity;
+  }
+
+  .crt-power-collapse {
+    animation: crt-power-collapse 320ms cubic-bezier(0.32, 0, 0.67, 0) both;
+    will-change: transform, opacity;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .booth-strip-card,
+  .booth-strip-card:hover,
+  .booth-strip-card:focus-within {
+    transition: none !important;
+    translate: none !important;
+    scale: none !important;
+    transform: rotate(var(--strip-tilt, 0deg)) !important;
+  }
+
+  .cassette-carousel-slot {
+    transition: none !important;
+  }
+
+  .cassette-card,
+  .cassette-card:hover,
+  .cassette-card:focus-visible,
+  .cassette-card-pulled {
+    transition: none !important;
+    transform: none !important;
+  }
+
+  .vcr-slot-flap {
+    transition: none !important;
+  }
+
+  .booth-pin-settle,
+  .cassette-slide-in,
+  .cassette-reel-gear,
+  .vhs-rec-pulse,
+  .vcr-tape-insert,
+  .vcr-tape-eject,
+  .vcr-led-blink,
+  .crt-power-bloom,
+  .crt-power-collapse {
+    animation: none !important;
+  }
 }

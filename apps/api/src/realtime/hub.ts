@@ -1,9 +1,10 @@
 import type { Redis } from 'ioredis';
-import type { WeddingPhoto } from '@wedsnap/shared';
+import type { EventThemeConfig, WeddingPhoto } from '@wedsnap/shared';
 
 type RealtimeEvent =
   | { type: 'photo.created'; photo: WeddingPhoto }
-  | { type: 'photo.liked'; photoId: string; likes: number };
+  | { type: 'photo.liked'; photoId: string; likes: number }
+  | { type: 'event.themeUpdated'; themeConfig: EventThemeConfig };
 
 type Listener = (event: RealtimeEvent) => void;
 

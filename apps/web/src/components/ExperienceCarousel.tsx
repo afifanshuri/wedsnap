@@ -52,9 +52,9 @@ const EXPERIENCE_MODE_LIST: readonly ExperienceModeMeta[] = [
   {
     key: 'video',
     title: 'Video Record',
-    switcherLabel: 'VHS Tape Rack',
-    shortLabel: 'VHS Rack',
-    tagline: 'Record a wedding wish onto the VHS Tape Rack',
+    switcherLabel: 'Cassette Rack',
+    shortLabel: 'Cassettes',
+    tagline: 'Record a wedding wish onto the Cassette Rack',
     ctaLabel: 'Record a Wish',
   },
 ];
@@ -806,7 +806,7 @@ export function ExperienceModeScaffold({
 
   return (
     <section
-      aria-label="VHS Tape Rack"
+      aria-label="Cassette Rack"
       className="rounded-3xl border border-[#d9cbb8] bg-[#e8dfd3] p-6 shadow-inner sm:p-10"
     >
       <div className="mx-auto max-w-md">
@@ -815,13 +815,13 @@ export function ExperienceModeScaffold({
             <Film className="h-6 w-6" aria-hidden="true" />
           </div>
           <p className="mt-4 text-[11px] font-semibold tracking-[0.2em] text-[#b86b52] uppercase">
-            Interactive VHS Tape Rack
+            Interactive Cassette Rack
           </p>
           <h2 className="font-serif-display mt-1.5 text-2xl font-semibold text-[#1f1c1a]">
             Wedding Wish Cassettes
           </h2>
           <p className="mt-2.5 text-sm leading-relaxed text-[#665e57]">
-            The 15-second Retro Camcorder &amp; wooden VHS Tape Rack for{' '}
+            The 15-second Retro Camcorder &amp; wooden Cassette Rack for{' '}
             {coupleNames} are rolling into place next. Capture Polaroid keepsakes while
             we cue the tapes!
           </p>

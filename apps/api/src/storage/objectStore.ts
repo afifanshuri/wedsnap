@@ -6,7 +6,9 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type {
   MediaKind,
   PresignedPosterUpload,
+  PresignedThemeAssetResponse,
   PresignedUploadResponse,
+  ThemeAssetSlot,
 } from '@wedsnap/shared';
 import { config } from '../config.js';
 
@@ -34,6 +36,13 @@ export interface PresignParams {
   posterSizeBytes?: number;
 }
 
+export interface PresignThemeAssetParams {
+  eventId: string;
+  slot: ThemeAssetSlot;
+  contentType: string;
+  sizeBytes: number;
+}
+
 export interface HeadObjectResult {
   contentLength: number;
   contentType?: string;
@@ -41,9 +50,36 @@ export interface HeadObjectResult {
 
 export interface ObjectStorage {
   createPresignedUpload(params: PresignParams): Promise<PresignedUploadResponse>;
+  createPresignedThemeAssetUpload(
+    params: PresignThemeAssetParams
+  ): Promise<PresignedThemeAssetResponse>;
   headObject(objectKey: string): Promise<HeadObjectResult | null>;
   getPublicUrl(objectKey: string): string;
   saveLocalObject?(objectKey: string, data: Buffer): Promise<void>;
+}
+
+export async function verifyUploadedObject(
+  storage: ObjectStorage,
+  objectKey: string,
+  allowedMimes: readonly string[],
+  maxBytes: number,
+  label: string
+): Promise<string | null> {
+  const head = await storage.headObject(objectKey);
+  if (!head) {
+    return `Uploaded ${label} not found in storage`;
+  }
+  if (head.contentLength <= 0 || head.contentLength > maxBytes) {
+    return `Uploaded ${label} size is outside allowed bounds`;
+  }
+  if (head.contentType) {
+    const normalized = head.contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+    const expectedExt = MIME_TO_EXT[normalized];
+    if (!allowedMimes.includes(normalized) || !expectedExt || !objectKey.endsWith(expectedExt)) {
+      return `Uploaded ${label} content type does not match allowed format`;
+    }
+  }
+  return null;
 }
 
 function extensionForMime(contentType: string): string {
@@ -61,6 +97,10 @@ function buildObjectKey(eventId: string, mediaKind: MediaKind, photoId: string, 
 
 function buildPosterKey(eventId: string, photoId: string, posterContentType: string): string {
   return `events/${eventId}/video/${photoId}.poster${extensionForMime(posterContentType)}`;
+}
+
+function buildThemeAssetKey(eventId: string, assetId: string, contentType: string): string {
+  return `events/${eventId}/theme/${assetId}${extensionForMime(contentType)}`;
 }
 
 class LocalObjectStorage implements ObjectStorage {
@@ -110,6 +150,26 @@ class LocalObjectStorage implements ObjectStorage {
       },
       expiresInSeconds: PRESIGN_EXPIRES_SECONDS,
       ...(posterUpload ? { posterUpload } : {}),
+    };
+  }
+
+  async createPresignedThemeAssetUpload(
+    params: PresignThemeAssetParams
+  ): Promise<PresignedThemeAssetResponse> {
+    const assetId = crypto.randomUUID();
+    const objectKey = buildThemeAssetKey(params.eventId, assetId, params.contentType);
+
+    return {
+      assetId,
+      slot: params.slot,
+      objectKey,
+      uploadUrl: `${config.publicApiUrl}/api/uploads/local/${encodeURIComponent(objectKey)}`,
+      publicUrl: this.getPublicUrl(objectKey),
+      method: 'PUT',
+      headers: {
+        'Content-Type': params.contentType,
+      },
+      expiresInSeconds: PRESIGN_EXPIRES_SECONDS,
     };
   }
 
@@ -223,6 +283,25 @@ class S3ObjectStorage implements ObjectStorage {
       headers: primary.headers,
       expiresInSeconds: PRESIGN_EXPIRES_SECONDS,
       ...(posterUpload ? { posterUpload } : {}),
+    };
+  }
+
+  async createPresignedThemeAssetUpload(
+    params: PresignThemeAssetParams
+  ): Promise<PresignedThemeAssetResponse> {
+    const assetId = crypto.randomUUID();
+    const objectKey = buildThemeAssetKey(params.eventId, assetId, params.contentType);
+    const signed = await this.signPutObject(objectKey, params.contentType, params.sizeBytes);
+
+    return {
+      assetId,
+      slot: params.slot,
+      objectKey,
+      uploadUrl: signed.uploadUrl,
+      publicUrl: this.getPublicUrl(objectKey),
+      method: 'PUT',
+      headers: signed.headers,
+      expiresInSeconds: PRESIGN_EXPIRES_SECONDS,
     };
   }
 

@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS events (
   location VARCHAR(160) NOT NULL DEFAULT '',
   welcome_message TEXT NOT NULL DEFAULT '',
   photo_count INTEGER NOT NULL DEFAULT 0,
+  theme_config JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -33,6 +34,9 @@ CREATE TABLE IF NOT EXISTS photos (
 );
 
 -- Idempotent migration for existing databases
+ALTER TABLE events
+  ADD COLUMN IF NOT EXISTS theme_config JSONB NOT NULL DEFAULT '{}'::jsonb;
+
 ALTER TABLE photos
   ADD COLUMN IF NOT EXISTS media_kind VARCHAR(16) NOT NULL DEFAULT 'polaroid',
   ADD COLUMN IF NOT EXISTS duration_ms INTEGER,
@@ -41,6 +45,14 @@ ALTER TABLE photos
 
 DO $$
 BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'chk_events_theme_config_object'
+  ) THEN
+    ALTER TABLE events
+      ADD CONSTRAINT chk_events_theme_config_object
+      CHECK (jsonb_typeof(theme_config) = 'object');
+  END IF;
+
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint WHERE conname = 'chk_photos_media_kind'
   ) THEN
