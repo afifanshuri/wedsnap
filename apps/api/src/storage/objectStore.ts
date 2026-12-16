@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type {
   MediaKind,
@@ -54,6 +54,7 @@ export interface ObjectStorage {
     params: PresignThemeAssetParams
   ): Promise<PresignedThemeAssetResponse>;
   headObject(objectKey: string): Promise<HeadObjectResult | null>;
+  deleteObject(objectKey: string): Promise<void>;
   getPublicUrl(objectKey: string): string;
   saveLocalObject?(objectKey: string, data: Buffer): Promise<void>;
 }
@@ -72,12 +73,16 @@ export async function verifyUploadedObject(
   if (head.contentLength <= 0 || head.contentLength > maxBytes) {
     return `Uploaded ${label} size is outside allowed bounds`;
   }
-  if (head.contentType) {
-    const normalized = head.contentType.split(';')[0]?.trim().toLowerCase() ?? '';
-    const expectedExt = MIME_TO_EXT[normalized];
-    if (!allowedMimes.includes(normalized) || !expectedExt || !objectKey.endsWith(expectedExt)) {
-      return `Uploaded ${label} content type does not match allowed format`;
+  if (!head.contentType) {
+    if (config.storageDriver === 's3') {
+      return `Uploaded ${label} is missing content type metadata`;
     }
+    return null;
+  }
+  const normalized = head.contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+  const expectedExt = MIME_TO_EXT[normalized];
+  if (!allowedMimes.includes(normalized) || !expectedExt || !objectKey.endsWith(expectedExt)) {
+    return `Uploaded ${label} content type does not match allowed format`;
   }
   return null;
 }
@@ -185,6 +190,18 @@ class LocalObjectStorage implements ObjectStorage {
       }
       if (err instanceof Error && err.message === 'Invalid object key path') {
         return null;
+      }
+      throw err;
+    }
+  }
+
+  async deleteObject(objectKey: string): Promise<void> {
+    try {
+      const targetPath = this.resolveSafePath(objectKey);
+      await fs.rm(targetPath, { force: true });
+    } catch (err) {
+      if (err instanceof Error && err.message === 'Invalid object key path') {
+        return;
       }
       throw err;
     }
@@ -328,6 +345,15 @@ class S3ObjectStorage implements ObjectStorage {
       }
       throw err;
     }
+  }
+
+  async deleteObject(objectKey: string): Promise<void> {
+    await this.client.send(
+      new DeleteObjectCommand({
+        Bucket: config.s3.bucket,
+        Key: objectKey,
+      })
+    );
   }
 
   getPublicUrl(objectKey: string): string {

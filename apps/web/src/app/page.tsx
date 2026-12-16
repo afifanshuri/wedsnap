@@ -1,20 +1,17 @@
 import Link from 'next/link';
 import { Camera, QrCode, ShieldCheck, Zap } from 'lucide-react';
 import { CreateEventForm } from '@/components/CreateEventForm';
+import { HomeHeaderNav } from '@/components/HomeHeaderNav';
+import { WedSnapBrand } from '@/components/WedSnapBrand';
 
 export default function HomePage() {
   return (
     <div className="min-h-screen bg-[#faf8f5]">
       <header className="mx-auto flex max-w-6xl items-center justify-between px-4 py-6 sm:px-6">
-        <span className="font-serif-display text-2xl font-semibold text-[#1f1c1a]">
-          WedSnap
-        </span>
-        <Link
-          href="/e/maya-and-liam"
-          className="rounded-full border border-[#dfd5c8] bg-white px-5 py-2 text-sm font-medium text-[#1f1c1a] transition hover:bg-[#f4eee6]"
-        >
-          View Demo Gallery
+        <Link href="/" className="inline-flex items-center text-[#1f1c1a]">
+          <WedSnapBrand size="md" />
         </Link>
+        <HomeHeaderNav />
       </header>
 
       <main className="mx-auto grid max-w-6xl items-start gap-12 px-4 pt-6 pb-20 sm:px-6 lg:grid-cols-12 lg:pt-12">

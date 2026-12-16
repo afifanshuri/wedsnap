@@ -10,6 +10,7 @@ import {
   type FormEvent,
 } from 'react';
 import {
+  Download,
   Film,
   Mic,
   RotateCcw,
@@ -19,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ALLOWED_VIDEO_MIME_TYPES,
   DEFAULT_VIDEO_DURATION_MS,
   MAX_VIDEO_DURATION_MS,
   MAX_VIDEO_UPLOAD_BYTES,
@@ -515,9 +517,19 @@ export function VideoRecorderModal({
       return;
     }
 
-    const baseType = (file.type || 'video/mp4').split(';')[0]?.trim().toLowerCase();
-    if (baseType !== 'video/webm' && baseType !== 'video/mp4') {
-      setError('Please choose an MP4 or WebM video clip.');
+    const lowerName = file.name.toLowerCase();
+    const inferredType =
+      file.type || (lowerName.endsWith('.mov') ? 'video/quicktime' : 'video/mp4');
+    const baseType = inferredType.split(';')[0]?.trim().toLowerCase();
+    const isAllowedVideoMime = (ALLOWED_VIDEO_MIME_TYPES as readonly string[]).includes(baseType);
+    if (!isAllowedVideoMime) {
+      if (baseType === 'video/quicktime' || lowerName.endsWith('.mov')) {
+        setError(
+          'MOV (QuickTime) videos are not supported yet. Please choose an MP4 or WebM clip, or record directly in the camcorder.'
+        );
+      } else {
+        setError('Please choose an MP4 or WebM video clip.');
+      }
       return;
     }
 
@@ -638,9 +650,9 @@ export function VideoRecorderModal({
         }
       }}
       {...({ closedby: isUploading || isRecording ? 'none' : 'any' } as Record<string, string>)}
-      className="polaroid-dialog w-full rounded-[28px]"
+      className="polaroid-dialog m-0 h-[100dvh] w-screen max-w-none rounded-none sm:m-auto sm:h-auto sm:w-full sm:max-w-[36rem] sm:rounded-[28px]"
     >
-      <div className="studio-cardstock overflow-hidden rounded-[28px] border border-[#e9e2d8] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:p-6">
+      <div className="studio-cardstock flex h-full flex-col overflow-y-auto rounded-none border-0 p-3 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:block sm:h-auto sm:overflow-hidden sm:rounded-[28px] sm:border sm:border-[#e9e2d8] sm:p-6">
         <p className="sr-only" aria-live="polite" aria-atomic="true">
           {statusMessage}
         </p>
@@ -656,7 +668,7 @@ export function VideoRecorderModal({
         />
 
         {/* Header */}
-        <div className="mb-3.5 flex items-center justify-between gap-2">
+        <div className="mb-2 flex shrink-0 items-center justify-between gap-2 sm:mb-3.5">
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e9e2d8] bg-white/85 px-2.5 py-1 text-xs font-semibold text-[#1f1c1a]">
               <span
@@ -698,8 +710,8 @@ export function VideoRecorderModal({
 
         {/* Camcorder Viewfinder Stage */}
         {isCamcorderStage && (
-          <div>
-            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border-4 border-white bg-[#1f1c1a] shadow-xl ring-1 ring-[#e9e2d8]/80">
+          <div className="flex min-h-0 flex-1 flex-col sm:block">
+            <div className="relative my-1.5 min-h-0 w-full flex-1 overflow-hidden rounded-2xl border-4 border-white bg-[#1f1c1a] shadow-xl ring-1 ring-[#e9e2d8]/80 sm:my-0 sm:aspect-[4/3] sm:flex-none">
               <video
                 ref={liveVideoRef}
                 autoPlay
@@ -746,13 +758,13 @@ export function VideoRecorderModal({
             </div>
 
             {error && (
-              <p className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-red-700">
+              <p className="mt-2 shrink-0 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-red-700 sm:mt-3">
                 {error}
               </p>
             )}
 
             {/* Symmetrical Controls Cluster */}
-            <div className="mt-5 flex items-center justify-center gap-6 sm:gap-10">
+            <div className="mt-2.5 flex shrink-0 items-center justify-center gap-6 sm:mt-5 sm:gap-10">
               <div className="flex flex-col items-center gap-1">
                 <button
                   type="button"
@@ -933,20 +945,33 @@ export function VideoRecorderModal({
               <button
                 type="submit"
                 disabled={isUploading}
-                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-full bg-[#b86b52] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#9e533b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:opacity-60"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#b86b52] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#9e533b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:opacity-60 sm:flex-1"
               >
                 <Film className="h-4 w-4" aria-hidden="true" />
                 {isUploading ? 'Sliding cassette onto rack…' : 'Slide onto Cassette Rack'}
               </button>
-              <button
-                type="button"
-                disabled={isUploading}
-                onClick={handleRerecord}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-[#dfd5c8] bg-white px-5 py-2.5 text-sm font-medium text-[#1f1c1a] transition hover:bg-[#faf8f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:opacity-40"
-              >
-                <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                Re-record
-              </button>
+              <div className="grid grid-cols-2 gap-2.5 sm:flex sm:items-center">
+                <button
+                  type="button"
+                  disabled={isUploading}
+                  onClick={handleRerecord}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-[#dfd5c8] bg-white px-5 py-2.5 text-sm font-medium text-[#1f1c1a] transition hover:bg-[#faf8f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:opacity-40"
+                >
+                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                  Re-record
+                </button>
+                {phase === 'review' && previewUrl && (
+                  <a
+                    href={previewUrl}
+                    download={recordedFile?.name || 'wedsnap-video-wish.webm'}
+                    aria-label="Save video wish to device"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-[#dfd5c8] bg-white px-5 py-2.5 text-sm font-medium text-[#1f1c1a] transition hover:bg-[#faf8f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]"
+                  >
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                    Save
+                  </a>
+                )}
+              </div>
             </div>
           </form>
         )}

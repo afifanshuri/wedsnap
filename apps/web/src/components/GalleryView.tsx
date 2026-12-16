@@ -1,18 +1,18 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Aperture,
-  BookOpen,
   Calendar,
   Camera,
   ImagePlus,
-  LayoutGrid,
+  Lock,
   MapPin,
-  Palette,
-  QrCode,
+  Pause,
+  Play,
   Radio,
+  RefreshCw,
 } from 'lucide-react';
 import type {
   EventThemeConfig,
@@ -21,10 +21,8 @@ import type {
   WeddingEvent,
   WeddingPhoto,
 } from '@wedsnap/shared';
-import { API_BASE_URL, getPhotos, likePhoto } from '@/lib/api';
-import { DesignStudioModal } from './DesignStudioModal';
+import { API_BASE_URL, getPhotos } from '@/lib/api';
 import {
-  ExperienceCarousel,
   ExperienceModeSwitcher,
   isExperienceMode,
   type ExperienceMode,
@@ -33,10 +31,9 @@ import { PhotoLightbox } from './PhotoLightbox';
 import { PhotoboothModal } from './PhotoboothModal';
 import { PhotoboothWallView } from './PhotoboothWallView';
 import { PolaroidCameraModal } from './PolaroidCameraModal';
-import { PolaroidCard } from './PolaroidCard';
-import { QrShareModal } from './QrShareModal';
 import { UploadModal } from './UploadModal';
 import { VhsTapeRackView } from './VhsTapeRackView';
+import { WedSnapBrand } from './WedSnapBrand';
 import { VideoRecorderModal } from './VideoRecorderModal';
 import { WeddingAlbumView } from './WeddingAlbumView';
 
@@ -45,7 +42,6 @@ interface GalleryViewProps {
   initialPhotos: PaginatedPhotosResponse;
 }
 
-type GalleryViewMode = 'album' | 'grid';
 type LightboxTarget = { kind: 'polaroid' | 'photobooth'; index: number } | null;
 
 function resolveMediaKind(photo: WeddingPhoto): MediaKind {
@@ -79,9 +75,14 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
   const [totalCount, setTotalCount] = useState<number>(initialPhotos.totalCount);
   const [loadingMoreKind, setLoadingMoreKind] = useState<MediaKind | null>(null);
   const [liveConnected, setLiveConnected] = useState(false);
+  const [livePaused, setLivePaused] = useState(false);
+  const [livePopoverOpen, setLivePopoverOpen] = useState(false);
+  const [liveReceivedCount, setLiveReceivedCount] = useState(0);
+  const [pausedSsePhotos, setPausedSsePhotos] = useState<WeddingPhoto[]>([]);
+  const [refreshingFeed, setRefreshingFeed] = useState(false);
+  const livePopoverId = useId();
 
   const [experienceMode, setExperienceMode] = useState<ExperienceMode>('polaroid');
-  const [viewMode, setViewMode] = useState<GalleryViewMode>('album');
   const [albumPage, setAlbumPage] = useState(0);
   const [justStuckPhotoId, setJustStuckPhotoId] = useState<string | null>(null);
   const [stickRequestVersion, setStickRequestVersion] = useState(0);
@@ -92,25 +93,37 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
   const [photoboothOpen, setPhotoboothOpen] = useState(false);
   const [videoOpen, setVideoOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [qrOpen, setQrOpen] = useState(false);
-  const [designOpen, setDesignOpen] = useState(false);
   const [themeConfig, setThemeConfig] = useState<EventThemeConfig | undefined>(
     event.themeConfig
   );
-  const [designToast, setDesignToast] = useState<string | null>(null);
+  const [eventMeta, setEventMeta] = useState({
+    title: event.title,
+    coupleNames: event.coupleNames,
+    eventDate: event.eventDate,
+    location: event.location,
+    welcomeMessage: event.welcomeMessage,
+    uploadsLocked: Boolean(event.uploadsLocked),
+    paymentStatus: event.paymentStatus ?? 'paid',
+  });
   const [lightboxTarget, setLightboxTarget] = useState<LightboxTarget>(null);
 
+  const uploadsDisabled = eventMeta.uploadsLocked || eventMeta.paymentStatus === 'draft';
+
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const viewModeRef = useRef<GalleryViewMode>(viewMode);
   const albumPageRef = useRef<number>(albumPage);
+  const livePausedRef = useRef<boolean>(livePaused);
+  const liveMenuRef = useRef<HTMLDivElement | null>(null);
+  const liveButtonRef = useRef<HTMLButtonElement | null>(null);
   const knownIdsRef = useRef<Set<string>>(new Set(initialPhotos.items.map((p) => p.id)));
+  const photoKindMapRef = useRef<Map<string, MediaKind>>(
+    new Map(initialPhotos.items.map((p) => [p.id, resolveMediaKind(p)]))
+  );
   const stickTimerRef = useRef<number | null>(null);
   const arrivalTimerRef = useRef<number | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
 
   const liveEvent = useMemo<WeddingEvent>(
-    () => ({ ...event, themeConfig }),
-    [event, themeConfig]
+    () => ({ ...event, ...eventMeta, themeConfig }),
+    [event, eventMeta, themeConfig]
   );
 
   const polaroidPhotos = useMemo(
@@ -126,57 +139,59 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
     [photos]
   );
 
-  // Hydrate per-kind collections & counts so Photobooth Wall and VHS Tape Rack are always in sync
-  useEffect(() => {
-    let cancelled = false;
-
-    Promise.all([
+  const syncPhotos = useCallback(async () => {
+    const [polaroidPage, boothPage, videoPage] = await Promise.all([
       getPhotos(event.slug, undefined, 24, 'polaroid'),
       getPhotos(event.slug, undefined, 24, 'photobooth'),
       getPhotos(event.slug, undefined, 24, 'video'),
-    ])
-      .then(([polaroidPage, boothPage, videoPage]) => {
-        if (cancelled) return;
+    ]);
 
-        setKindCursors({
-          polaroid: polaroidPage.nextCursor,
-          photobooth: boothPage.nextCursor,
-          video: videoPage.nextCursor,
-        });
-        setKindCounts({
-          polaroid: polaroidPage.totalCount,
-          photobooth: boothPage.totalCount,
-          video: videoPage.totalCount,
-        });
-        setTotalCount(
-          polaroidPage.totalCount + boothPage.totalCount + videoPage.totalCount
-        );
+    setKindCursors({
+      polaroid: polaroidPage.nextCursor,
+      photobooth: boothPage.nextCursor,
+      video: videoPage.nextCursor,
+    });
+    setKindCounts({
+      polaroid: polaroidPage.totalCount,
+      photobooth: boothPage.totalCount,
+      video: videoPage.totalCount,
+    });
+    setTotalCount(
+      polaroidPage.totalCount + boothPage.totalCount + videoPage.totalCount
+    );
 
-        const combined = [
-          ...polaroidPage.items,
-          ...boothPage.items,
-          ...videoPage.items,
-        ];
-        setPhotos((prev) => {
-          const existing = new Set(prev.map((p) => p.id));
-          const additions = combined.filter((p) => !existing.has(p.id));
-          if (additions.length === 0) return prev;
-          for (const item of additions) {
-            knownIdsRef.current.add(item.id);
-          }
-          return [...prev, ...additions].sort(
-            (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
-          );
-        });
-      })
-      .catch(() => {
-        // Keep initial SSR items if background hydration fails
-      });
+    const combined = [
+      ...polaroidPage.items,
+      ...boothPage.items,
+      ...videoPage.items,
+    ];
+    const combinedIds = new Set(combined.map((p) => p.id));
 
+    setPausedSsePhotos((prev) => prev.filter((p) => !combinedIds.has(p.id)));
+    setPhotos((prev) => {
+      const existing = new Set(prev.map((p) => p.id));
+      const additions = combined.filter((p) => !existing.has(p.id));
+      if (additions.length === 0) return prev;
+      for (const item of additions) {
+        knownIdsRef.current.add(item.id);
+      }
+      return [...prev, ...additions].sort(
+        (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+      );
+    });
+  }, [event.slug]);
+
+  // Hydrate per-kind collections & counts so Photobooth Wall and VHS Tape Rack are always in sync
+  useEffect(() => {
+    let cancelled = false;
+    syncPhotos().catch(() => {
+      if (cancelled) return;
+      // Keep initial SSR items if background hydration fails
+    });
     return () => {
       cancelled = true;
     };
-  }, [event.slug]);
+  }, [syncPhotos]);
 
   useEffect(() => {
     const param = new URLSearchParams(window.location.search).get('mode');
@@ -200,22 +215,6 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
     }
   }, []);
 
-  const handleLaunchExperienceMode = useCallback(
-    (mode: ExperienceMode) => {
-      handleSelectExperienceMode(mode);
-      if (mode === 'polaroid') {
-        setPolaroidOpen(true);
-        return;
-      }
-      if (mode === 'photobooth') {
-        setPhotoboothOpen(true);
-        return;
-      }
-      setVideoOpen(true);
-    },
-    [handleSelectExperienceMode]
-  );
-
   const scrollStageIntoView = useCallback(() => {
     const prefersReduced =
       typeof window !== 'undefined' &&
@@ -227,12 +226,46 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
   }, []);
 
   useEffect(() => {
-    viewModeRef.current = viewMode;
-  }, [viewMode]);
-
-  useEffect(() => {
     albumPageRef.current = albumPage;
   }, [albumPage]);
+
+  useEffect(() => {
+    livePausedRef.current = livePaused;
+  }, [livePaused]);
+
+  useEffect(() => {
+    if (!livePopoverOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setLivePopoverOpen(false);
+        liveButtonRef.current?.focus();
+      }
+    };
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (liveMenuRef.current && !liveMenuRef.current.contains(e.target as Node)) {
+        setLivePopoverOpen(false);
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('pointerdown', handlePointerDown);
+    };
+  }, [livePopoverOpen]);
+
+  useEffect(() => {
+    for (const p of photos) {
+      photoKindMapRef.current.set(p.id, resolveMediaKind(p));
+    }
+    for (const p of pendingAlbumPhotos) {
+      photoKindMapRef.current.set(p.id, resolveMediaKind(p));
+    }
+  }, [photos, pendingAlbumPhotos]);
 
   useEffect(() => {
     return () => {
@@ -241,9 +274,6 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
       }
       if (arrivalTimerRef.current !== null) {
         window.clearTimeout(arrivalTimerRef.current);
-      }
-      if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current);
       }
     };
   }, []);
@@ -283,7 +313,6 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
       flushPendingPhotos();
       prependUniquePhoto(createdPhoto);
       handleSelectExperienceMode('polaroid');
-      setViewMode('album');
       setJustStuckPhotoId(createdPhoto.id);
       setStickRequestVersion((v) => v + 1);
 
@@ -334,15 +363,13 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
     [handleSelectExperienceMode, prependUniquePhoto, scrollStageIntoView]
   );
 
-  const handleIncomingSsePhoto = useCallback((incoming: WeddingPhoto) => {
-    if (knownIdsRef.current.has(incoming.id)) return;
-    knownIdsRef.current.add(incoming.id);
+  const applyIncomingPhoto = useCallback((incoming: WeddingPhoto) => {
     const kind = resolveMediaKind(incoming);
     setTotalCount((c) => c + 1);
     setKindCounts((prev) => ({ ...prev, [kind]: prev[kind] + 1 }));
 
     // Keep inner album spreads anchored while notifying guest non-jarringly
-    if (kind === 'polaroid' && viewModeRef.current === 'album' && albumPageRef.current > 0) {
+    if (kind === 'polaroid' && albumPageRef.current > 0) {
       setPendingAlbumPhotos((prev) =>
         prev.some((p) => p.id === incoming.id) ? prev : [incoming, ...prev]
       );
@@ -352,16 +379,50 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
     setPhotos((prev) => (prev.some((p) => p.id === incoming.id) ? prev : [incoming, ...prev]));
   }, []);
 
-  // Flush queued SSE photos when switching to Grid or returning to Album Cover
-  const handleSwitchViewMode = useCallback(
-    (nextMode: GalleryViewMode) => {
-      if (nextMode === 'grid') {
-        flushPendingPhotos();
+  const handleIncomingSsePhoto = useCallback(
+    (incoming: WeddingPhoto) => {
+      if (knownIdsRef.current.has(incoming.id)) return;
+      knownIdsRef.current.add(incoming.id);
+      setLiveReceivedCount((c) => c + 1);
+
+      if (livePausedRef.current) {
+        setPausedSsePhotos((prev) =>
+          prev.some((p) => p.id === incoming.id) ? prev : [incoming, ...prev]
+        );
+        return;
       }
-      setViewMode(nextMode);
+
+      applyIncomingPhoto(incoming);
     },
-    [flushPendingPhotos]
+    [applyIncomingPhoto]
   );
+
+  const handleToggleLivePause = useCallback(() => {
+    if (livePaused) {
+      setLivePaused(false);
+      setPausedSsePhotos((buffered) => {
+        if (buffered.length === 0) return buffered;
+        for (let i = buffered.length - 1; i >= 0; i--) {
+          applyIncomingPhoto(buffered[i]);
+        }
+        return [];
+      });
+      return;
+    }
+    setLivePaused(true);
+  }, [applyIncomingPhoto, livePaused]);
+
+  const handleRefreshFeed = useCallback(async () => {
+    if (refreshingFeed) return;
+    setRefreshingFeed(true);
+    try {
+      await syncPhotos();
+    } catch {
+      // Keep current feed items if manual refresh fails
+    } finally {
+      setRefreshingFeed(false);
+    }
+  }, [refreshingFeed, syncPhotos]);
 
   const handleAlbumPageChange = useCallback(
     (spreadIndex: number) => {
@@ -390,18 +451,53 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
       }
     });
 
-    source.addEventListener('photo.liked', (e) => {
+    source.addEventListener('photo.deleted', (e) => {
+      try {
+        const data = JSON.parse((e as MessageEvent).data) as { photoId?: string };
+        const deletedId = data.photoId;
+        if (!deletedId) return;
+
+        const existed = knownIdsRef.current.has(deletedId);
+        const removedKind = photoKindMapRef.current.get(deletedId) ?? null;
+        knownIdsRef.current.delete(deletedId);
+        photoKindMapRef.current.delete(deletedId);
+
+        setPhotos((prev) => prev.filter((p) => p.id !== deletedId));
+        setPendingAlbumPhotos((prev) => prev.filter((p) => p.id !== deletedId));
+        setPausedSsePhotos((prev) => prev.filter((p) => p.id !== deletedId));
+
+        if (existed) {
+          setTotalCount((c) => Math.max(0, c - 1));
+          if (removedKind) {
+            setKindCounts((prev) => ({
+              ...prev,
+              [removedKind]: Math.max(0, prev[removedKind] - 1),
+            }));
+          }
+        }
+        setLightboxTarget(null);
+      } catch {
+        // Ignore malformed event
+      }
+    });
+
+    source.addEventListener('event.updated', (e) => {
       try {
         const data = JSON.parse((e as MessageEvent).data) as {
-          photoId: string;
-          likes: number;
+          event?: Partial<WeddingEvent>;
         };
-        setPhotos((prev) =>
-          prev.map((p) => (p.id === data.photoId ? { ...p, likes: data.likes } : p))
-        );
-        setPendingAlbumPhotos((prev) =>
-          prev.map((p) => (p.id === data.photoId ? { ...p, likes: data.likes } : p))
-        );
+        if (!data.event) return;
+        const patch = data.event;
+        setEventMeta((prev) => ({
+          title: patch.title ?? prev.title,
+          coupleNames: patch.coupleNames ?? prev.coupleNames,
+          eventDate: patch.eventDate ?? prev.eventDate,
+          location: patch.location ?? prev.location,
+          welcomeMessage: patch.welcomeMessage ?? prev.welcomeMessage,
+          uploadsLocked:
+            patch.uploadsLocked !== undefined ? Boolean(patch.uploadsLocked) : prev.uploadsLocked,
+          paymentStatus: patch.paymentStatus ?? prev.paymentStatus,
+        }));
       } catch {
         // Ignore malformed event
       }
@@ -448,24 +544,6 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
     }
   }
 
-  async function handleLike(photoId: string) {
-    // Optimistic update
-    setPhotos((prev) =>
-      prev.map((p) => (p.id === photoId ? { ...p, likes: p.likes + 1 } : p))
-    );
-    try {
-      const updated = await likePhoto(event.slug, photoId);
-      setPhotos((prev) =>
-        prev.map((p) => (p.id === photoId ? { ...p, likes: updated.likes } : p))
-      );
-    } catch {
-      // Revert on failure
-      setPhotos((prev) =>
-        prev.map((p) => (p.id === photoId ? { ...p, likes: Math.max(0, p.likes - 1) } : p))
-      );
-    }
-  }
-
   const lightboxCollection =
     lightboxTarget?.kind === 'photobooth' ? photoboothPhotos : polaroidPhotos;
   const activePhoto =
@@ -475,135 +553,208 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
     photoboothOpen ||
     videoOpen ||
     uploadOpen ||
-    qrOpen ||
-    designOpen ||
     lightboxTarget !== null;
-
-  const handleDesignSaved = useCallback((updatedEvent: WeddingEvent) => {
-    setThemeConfig(updatedEvent.themeConfig);
-    setDesignToast('Design saved! Your Album Cover and Photobooth Strip are now live.');
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = window.setTimeout(() => {
-      setDesignToast(null);
-      toastTimerRef.current = null;
-    }, 4000);
-  }, []);
-  const isAlbumView = viewMode === 'album';
 
   return (
     <div className="min-h-screen bg-[#faf8f5]">
-      <header className="border-b border-[#e9e2d8] bg-white/85 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
-          <Link href="/" className="font-serif-display text-xl font-semibold text-[#1f1c1a]">
-            WedSnap
+      <header className="relative z-30 border-b border-[#e9e2d8] bg-white/85 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-1.5 px-3 py-3 sm:gap-2 sm:px-6 sm:py-4">
+          <Link
+            href="/"
+            className="inline-flex shrink-0 items-center text-[#1f1c1a]"
+          >
+            <WedSnapBrand size="sm" />
           </Link>
 
-          <div className="flex items-center gap-2 sm:gap-3">
-            <span className="hidden items-center gap-1.5 rounded-full bg-[#faf8f5] px-3 py-1.5 text-xs font-medium text-[#665e57] sm:inline-flex">
+          <div ref={liveMenuRef} className="relative flex items-center gap-1 min-[380px]:gap-1.5 sm:gap-2.5">
+            <button
+              ref={liveButtonRef}
+              type="button"
+              aria-expanded={livePopoverOpen}
+              aria-haspopup="dialog"
+              aria-controls={livePopoverId}
+              onClick={() => setLivePopoverOpen((open) => !open)}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#e9e2d8] bg-[#faf8f5] px-3.5 py-2 text-xs font-medium text-[#665e57] transition hover:border-[#d5c8b8] hover:text-[#1f1c1a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]"
+            >
               <Radio
-                className={`h-3.5 w-3.5 ${liveConnected ? 'text-[#6c7c6b]' : 'text-stone-400'}`}
+                className={`h-3.5 w-3.5 ${
+                  livePaused
+                    ? 'text-[#b86b52]'
+                    : liveConnected
+                      ? 'text-[#6c7c6b]'
+                      : 'text-stone-400'
+                }`}
                 aria-hidden="true"
               />
-              {liveConnected ? 'Live feed' : 'Connecting…'}
-            </span>
-
-            <button
-              type="button"
-              onClick={() => setDesignOpen(true)}
-              aria-label="Customize Design"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-[#dfd5c8] bg-white px-2.5 py-2 text-xs font-medium text-[#1f1c1a] transition hover:bg-[#faf8f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] sm:px-4 sm:text-sm"
-            >
-              <Palette className="h-4 w-4 shrink-0 text-[#b86b52]" aria-hidden="true" />
-              <span className="hidden sm:inline">Customize Design</span>
+              <span>
+                {livePaused ? 'Paused' : liveConnected ? 'Live feed' : 'Connecting…'}
+              </span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setQrOpen(true)}
-              aria-label="Share QR"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-[#dfd5c8] bg-white px-2.5 py-2 text-xs font-medium text-[#1f1c1a] transition hover:bg-[#faf8f5] sm:px-4 sm:text-sm"
-            >
-              <QrCode className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Share QR</span>
-            </button>
+            {livePopoverOpen && (
+              <div
+                id={livePopoverId}
+                role="dialog"
+                aria-label="Live feed status"
+                className="absolute top-full right-0 z-50 mt-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[#e6dacb] bg-white p-4 shadow-xl ring-1 ring-black/5"
+              >
+                <div className="flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                      livePaused
+                        ? 'bg-[#b86b52]'
+                        : liveConnected
+                          ? 'bg-[#6c7c6b]'
+                          : 'bg-stone-400'
+                    }`}
+                  />
+                  <p className="text-sm font-semibold text-[#1f1c1a]">
+                    {livePaused
+                      ? 'Live updates paused'
+                      : liveConnected
+                        ? 'Connected to live stream'
+                        : 'Reconnecting…'}
+                  </p>
+                </div>
 
-            <button
-              type="button"
-              onClick={() => setPolaroidOpen(true)}
-              aria-label="Take Polaroid"
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-[#1f1c1a] px-3.5 py-2 text-xs font-semibold text-[#faf8f5] transition hover:bg-[#332e2b] sm:px-4 sm:text-sm"
-            >
-              <Aperture className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="sm:hidden">Polaroid</span>
-              <span className="hidden sm:inline">Take Polaroid</span>
-            </button>
+                <div className="mt-2 space-y-1 text-xs text-[#665e57]">
+                  <p>
+                    {liveReceivedCount}{' '}
+                    {liveReceivedCount === 1 ? 'new memory' : 'new memories'} received live
+                  </p>
+                  {livePaused && (
+                    <p className="font-medium text-[#9e533b]">
+                      {pausedSsePhotos.length}{' '}
+                      {pausedSsePhotos.length === 1 ? 'memory' : 'memories'} buffered while paused
+                    </p>
+                  )}
+                </div>
 
-            <button
-              type="button"
-              onClick={() => setUploadOpen(true)}
-              aria-label="Upload Photos"
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-[#b86b52] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#9e533b] sm:px-5 sm:text-sm"
-            >
-              <ImagePlus className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="sm:hidden">Upload</span>
-              <span className="hidden sm:inline">Upload Photos</span>
-            </button>
+                <div className="mt-3.5 flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={handleToggleLivePause}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#e3dacd] bg-[#faf8f5] px-3.5 py-2 text-xs font-semibold text-[#1f1c1a] transition hover:border-[#b86b52] hover:bg-[#f6f1ea] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]"
+                  >
+                    {livePaused ? (
+                      <>
+                        <Play className="h-3.5 w-3.5 text-[#6c7c6b]" aria-hidden="true" />
+                        Resume live updates
+                      </>
+                    ) : (
+                      <>
+                        <Pause className="h-3.5 w-3.5 text-[#b86b52]" aria-hidden="true" />
+                        Pause live updates
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={refreshingFeed}
+                    onClick={handleRefreshFeed}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#1f1c1a] px-3.5 py-2 text-xs font-semibold text-[#faf8f5] transition hover:bg-[#332e2b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${refreshingFeed ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    {refreshingFeed ? 'Refreshing…' : 'Refresh feed'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </header>
 
-      {designToast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed right-4 bottom-5 left-4 z-40 mx-auto max-w-md rounded-2xl border border-[#dfd5c8] bg-[#1f1c1a] px-4 py-3 text-center text-xs font-medium text-[#faf8f5] shadow-xl sm:text-sm"
-        >
-          {designToast}
-        </div>
-      )}
-
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
-        <section className="mb-5 text-center sm:mb-6">
-          <p className="text-xs font-semibold tracking-[0.2em] text-[#b86b52] uppercase">
-            Live Wedding Keepsake Studio
-          </p>
-          <h1 className="font-serif-display mt-1.5 text-3xl font-semibold text-[#1f1c1a] sm:text-4xl">
-            {event.coupleNames}
-          </h1>
-
-          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-3.5 text-sm text-[#665e57]">
-            <span className="inline-flex items-center gap-1.5">
-              <Calendar className="h-4 w-4 text-[#b86b52]" aria-hidden="true" />
-              {event.eventDate}
-            </span>
-            {event.location && (
-              <span className="inline-flex items-center gap-1.5">
-                <MapPin className="h-4 w-4 text-[#b86b52]" aria-hidden="true" />
-                {event.location}
-              </span>
-            )}
-            <span className="rounded-full bg-[#efe8de] px-3 py-0.5 text-xs font-medium text-[#1f1c1a]">
-              {totalCount} {totalCount === 1 ? 'memory' : 'memories'}
-            </span>
-          </div>
-
-          {event.welcomeMessage && (
-            <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-[#665e57]">
-              {event.welcomeMessage}
-            </p>
-          )}
-        </section>
-
-        <div className="mb-4 sm:mb-6">
-          <ExperienceCarousel
-            activeMode={experienceMode}
-            onSelectMode={handleSelectExperienceMode}
-            onLaunchMode={handleLaunchExperienceMode}
-            counts={kindCounts}
+      <main className="mx-auto max-w-6xl px-4 py-3 sm:px-6 sm:py-7">
+        <section className="relative mb-5 flex min-h-[44svh] flex-col items-center justify-center overflow-hidden rounded-3xl border border-[#e5dacb] bg-gradient-to-b from-[#fffdf9] via-[#faf5ee] to-[#f4ece0] px-6 py-10 text-center shadow-[0_12px_36px_-18px_rgba(31,28,26,0.16)] ring-1 ring-inset ring-[#e8ded0]/70 sm:mb-7 sm:min-h-[48vh] sm:px-10 sm:py-14">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(184,107,82,0.09),transparent_65%)]"
           />
-        </div>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-4 left-4 h-5 w-5 border-t border-l border-[#d8c7b2]/80 sm:top-6 sm:left-6 sm:h-6 sm:w-6"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-4 right-4 h-5 w-5 border-t border-r border-[#d8c7b2]/80 sm:top-6 sm:right-6 sm:h-6 sm:w-6"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-4 left-4 h-5 w-5 border-b border-l border-[#d8c7b2]/80 sm:bottom-6 sm:left-6 sm:h-6 sm:w-6"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute right-4 bottom-4 h-5 w-5 border-r border-b border-[#d8c7b2]/80 sm:right-6 sm:bottom-6 sm:h-6 sm:w-6"
+          />
+
+          <div className="relative z-10 flex max-w-2xl flex-col items-center">
+            <p className="inline-flex items-center rounded-full border border-[#e6d9c9] bg-[#fffcf7]/85 px-3.5 py-1 text-[11px] font-semibold tracking-[0.22em] text-[#9e533b] uppercase shadow-xs">
+              Live Wedding Keepsake Studio
+            </p>
+            <h1 className="font-serif-display mt-4 text-4xl leading-[1.08] font-semibold tracking-tight text-[#1f1c1a] sm:mt-5 sm:text-5xl lg:text-6xl">
+              {eventMeta.coupleNames}
+            </h1>
+
+            <div
+              aria-hidden="true"
+              className="mt-4 flex w-full max-w-[200px] items-center justify-center gap-3 sm:mt-5"
+            >
+              <span className="h-px flex-1 bg-gradient-to-r from-transparent to-[#d4c2ac]" />
+              <svg
+                viewBox="0 0 16 16"
+                className="h-3 w-3 shrink-0 text-[#b86b52]"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.25"
+              >
+                <path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" />
+                <circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none" />
+              </svg>
+              <span className="h-px flex-1 bg-gradient-to-l from-transparent to-[#d4c2ac]" />
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5 text-xs text-[#5d554e] sm:mt-5 sm:gap-3 sm:text-sm">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e6dacb]/80 bg-[#fffcf8]/80 px-3 py-1">
+                <Calendar className="h-3.5 w-3.5 text-[#9e533b]" aria-hidden="true" />
+                {eventMeta.eventDate}
+              </span>
+              {eventMeta.location && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e6dacb]/80 bg-[#fffcf8]/80 px-3 py-1">
+                  <MapPin className="h-3.5 w-3.5 text-[#9e533b]" aria-hidden="true" />
+                  {eventMeta.location}
+                </span>
+              )}
+              <span className="inline-flex items-center rounded-full border border-[#e2d5c4] bg-[#efe8de]/90 px-3.5 py-1 text-xs font-medium text-[#1f1c1a]">
+                {totalCount} {totalCount === 1 ? 'memory' : 'memories'}
+              </span>
+            </div>
+
+            {eventMeta.welcomeMessage && (
+              <p className="mt-4 max-w-xl text-sm leading-relaxed text-[#5d554e] sm:mt-5 sm:text-base">
+                {eventMeta.welcomeMessage}
+              </p>
+            )}
+
+            {uploadsDisabled && (
+              <div
+                role="status"
+                className="mt-5 inline-flex items-center gap-2 rounded-full border border-[#dfd5c8] bg-[#f3ede4] px-4 py-2 text-xs font-medium text-[#1f1c1a] sm:text-sm"
+              >
+                <Lock className="h-4 w-4 shrink-0 text-[#9e533b]" aria-hidden="true" />
+                <span>
+                  {eventMeta.uploadsLocked
+                    ? 'Guest uploads are now closed by the couple.'
+                    : 'This wedding album is in preview mode while the couple prepares it.'}
+                </span>
+              </div>
+            )}
+          </div>
+        </section>
 
         <ExperienceModeSwitcher
           activeMode={experienceMode}
@@ -616,46 +767,31 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
           ref={stageRef}
           role="tabpanel"
           aria-labelledby={`mode-tab-${experienceMode}`}
-          className="scroll-mt-24 pt-6 sm:pt-8"
+          className="scroll-mt-24 pt-2.5 sm:pt-5"
         >
           {experienceMode === 'polaroid' ? (
             <>
               {polaroidPhotos.length > 0 && (
-                <div className="mt-4 mb-6 flex justify-center pt-3">
-                  <div
-                    role="group"
-                    aria-label="Gallery view mode"
-                    className="inline-flex items-center rounded-full border border-[#dfd5c8] bg-[#f3ede4] p-1"
-                  >
-                    <button
-                      type="button"
-                      aria-pressed={viewMode === 'album'}
-                      onClick={() => handleSwitchViewMode('album')}
-                      className={[
-                        'inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-4 text-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]',
-                        viewMode === 'album'
-                          ? 'bg-white font-semibold text-[#1f1c1a] shadow-xs'
-                          : 'text-[#665e57] hover:text-[#1f1c1a]',
-                      ].join(' ')}
-                    >
-                      <BookOpen className="h-4 w-4" aria-hidden="true" />
-                      Album
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={viewMode === 'grid'}
-                      onClick={() => handleSwitchViewMode('grid')}
-                      className={[
-                        'inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-4 text-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]',
-                        viewMode === 'grid'
-                          ? 'bg-white font-semibold text-[#1f1c1a] shadow-xs'
-                          : 'text-[#665e57] hover:text-[#1f1c1a]',
-                      ].join(' ')}
-                    >
-                      <LayoutGrid className="h-4 w-4" aria-hidden="true" />
-                      Grid
-                    </button>
+                <div className="mx-auto mb-2.5 flex w-full max-w-[440px] items-center justify-between gap-2 sm:mb-4 sm:max-w-[600px] lg:max-w-6xl">
+                  <div>
+                    <p className="text-[10px] font-semibold tracking-[0.16em] text-[#9c563f] uppercase sm:text-[11px] sm:tracking-[0.2em]">
+                      KEEPSAKE ALBUM
+                    </p>
+                    <h2 className="font-serif-display text-xl font-semibold text-[#1f1c1a] sm:text-2xl">
+                      Polaroid Album
+                    </h2>
                   </div>
+
+                  <button
+                    type="button"
+                    disabled={uploadsDisabled}
+                    onClick={() => setPolaroidOpen(true)}
+                    className="inline-flex min-h-[48px] shrink-0 self-stretch items-center justify-center gap-1.5 rounded-2xl bg-[#b86b52] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-white shadow-sm transition hover:bg-[#9e533b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:cursor-not-allowed disabled:opacity-45 sm:gap-2 sm:px-5 sm:text-sm"
+                  >
+                    <Aperture className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="sm:hidden">Polaroid</span>
+                    <span className="hidden sm:inline">Take Polaroid</span>
+                  </button>
                 </div>
               )}
 
@@ -671,23 +807,25 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
                   <div className="mt-6 flex flex-col items-center justify-center gap-3 min-[400px]:flex-row">
                     <button
                       type="button"
+                      disabled={uploadsDisabled}
                       onClick={() => setPolaroidOpen(true)}
-                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#1f1c1a] px-6 py-3 text-sm font-semibold text-[#faf8f5] transition hover:bg-[#332e2b]"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#1f1c1a] px-6 py-3 text-sm font-semibold text-[#faf8f5] transition hover:bg-[#332e2b] disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <Aperture className="h-4 w-4" aria-hidden="true" />
                       Take First Polaroid
                     </button>
                     <button
                       type="button"
+                      disabled={uploadsDisabled}
                       onClick={() => setUploadOpen(true)}
-                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#b86b52] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#9e533b]"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#b86b52] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#9e533b] disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <ImagePlus className="h-4 w-4" aria-hidden="true" />
                       Upload Photos
                     </button>
                   </div>
                 </div>
-              ) : isAlbumView ? (
+              ) : (
                 <WeddingAlbumView
                   event={liveEvent}
                   photos={polaroidPhotos}
@@ -704,47 +842,16 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
                   onSelectPhoto={(index) =>
                     setLightboxTarget({ kind: 'polaroid', index })
                   }
-                  onLike={handleLike}
-                  onOpenPolaroid={() => setPolaroidOpen(true)}
+                  onOpenPolaroid={() => {
+                    if (!uploadsDisabled) setPolaroidOpen(true);
+                  }}
                   onPageChange={handleAlbumPageChange}
                 />
-              ) : (
-                <>
-                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                    {polaroidPhotos.map((photo, index) => (
-                      <PolaroidCard
-                        key={photo.id}
-                        photo={photo}
-                        variant="grid"
-                        priority={index < 2}
-                        onSelect={() =>
-                          setLightboxTarget({ kind: 'polaroid', index })
-                        }
-                        onLike={handleLike}
-                      />
-                    ))}
-                  </div>
-
-                  {kindCursors.polaroid && (
-                    <div className="mt-10 text-center">
-                      <button
-                        type="button"
-                        onClick={() => loadMore('polaroid')}
-                        disabled={loadingMoreKind === 'polaroid'}
-                        className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-[#dfd5c8] bg-white px-7 py-2.5 text-sm font-medium text-[#1f1c1a] transition hover:bg-[#faf8f5] disabled:opacity-60"
-                      >
-                        {loadingMoreKind === 'polaroid'
-                          ? 'Loading more memories…'
-                          : 'Load More Photos'}
-                      </button>
-                    </div>
-                  )}
-                </>
               )}
             </>
           ) : experienceMode === 'photobooth' ? (
             <PhotoboothWallView
-              coupleNames={event.coupleNames}
+              coupleNames={eventMeta.coupleNames}
               strips={photoboothPhotos}
               justPinnedId={justPinnedStripId}
               nextCursor={kindCursors.photobooth}
@@ -753,19 +860,21 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
               onSelectStrip={(index) =>
                 setLightboxTarget({ kind: 'photobooth', index })
               }
-              onLike={handleLike}
-              onOpenBooth={() => setPhotoboothOpen(true)}
+              onOpenBooth={() => {
+                if (!uploadsDisabled) setPhotoboothOpen(true);
+              }}
             />
           ) : (
             <VhsTapeRackView
-              coupleNames={event.coupleNames}
+              coupleNames={eventMeta.coupleNames}
               tapes={videoPhotos}
               justSlidId={justSlidTapeId}
               nextCursor={kindCursors.video}
               loadingMore={loadingMoreKind === 'video'}
               onLoadMore={() => loadMore('video')}
-              onLike={handleLike}
-              onOpenRecorder={() => setVideoOpen(true)}
+              onOpenRecorder={() => {
+                if (!uploadsDisabled) setVideoOpen(true);
+              }}
             />
           )}
         </div>
@@ -792,14 +901,6 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
         onUploaded={handlePhotoboothUploaded}
       />
 
-      <DesignStudioModal
-        open={designOpen}
-        onClose={() => setDesignOpen(false)}
-        event={liveEvent}
-        totalCount={kindCounts.polaroid}
-        onSaved={handleDesignSaved}
-      />
-
       <VideoRecorderModal
         open={videoOpen}
         onClose={() => setVideoOpen(false)}
@@ -813,13 +914,6 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
         onClose={() => setUploadOpen(false)}
         slug={event.slug}
         onUploaded={prependUniquePhoto}
-      />
-
-      <QrShareModal
-        open={qrOpen}
-        onClose={() => setQrOpen(false)}
-        coupleNames={event.coupleNames}
-        slug={event.slug}
       />
 
       <PhotoLightbox
@@ -842,7 +936,6 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
           lightboxTarget !== null &&
           lightboxTarget.index < lightboxCollection.length - 1
         }
-        onLike={handleLike}
       />
     </div>
   );

@@ -9,11 +9,9 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {
-  Aperture,
   BookOpen,
   ChevronLeft,
   ChevronRight,
-  Sparkles,
 } from 'lucide-react';
 import {
   resolveEventTheme,
@@ -37,21 +35,24 @@ interface WeddingAlbumViewProps {
   onJumpToNewest: () => void;
   onLoadMore: () => void;
   onSelectPhoto: (index: number) => void;
-  onLike: (photoId: string) => void;
   onOpenPolaroid: () => void;
   onPageChange?: (spreadIndex: number) => void;
 }
 
 interface TurnState {
   id: number;
-  phase: 'preparing' | 'dragging' | 'animating';
+  phase: 'dragging' | 'animating';
   direction: 'forward' | 'backward';
   targetSpread: number;
   source: 'click' | 'drag';
-  angleDeg: number;
-  bookOffsetPct: number;
+  startDeg: number;
+  targetDeg: number;
+  startOffsetPct: number;
+  targetOffsetPct: number;
+  initialProgress: number;
+  targetProgress: 0 | 1;
+  initialVelocity: number; // progress / sec
   commit: boolean;
-  durationMs: number;
 }
 
 interface DragTracker {
@@ -62,7 +63,7 @@ interface DragTracker {
   lastX: number;
   lastTime: number;
   velocityX: number;
-  locked: 'none' | 'horizontal' | 'vertical';
+  locked: 'none' | 'horizontal' | 'vertical' | 'rubber';
   direction: 'forward' | 'backward' | null;
   targetSpread: number;
   pageWidth: number;
@@ -72,11 +73,18 @@ interface DragTracker {
   startOffsetPct: number;
   targetOffsetPct: number;
   progress: number;
+  rubberPx: number;
 }
 
-const PAPER_TURN_EASING = 'cubic-bezier(0.22, 0.61, 0.36, 1)';
-const BASE_TURN_DURATION_MS = 520;
-const BASE_SNAPBACK_DURATION_MS = 340;
+const SPRING_STIFFNESS = 210;
+const SPRING_DAMPING = 22;
+const SPRING_MASS = 1;
+const RUBBER_STIFFNESS = 320;
+const RUBBER_DAMPING = 24;
+const MAX_RUBBER_PX = 18;
+const MAX_OVERSHOOT_PROGRESS = 0.03;
+const MAX_SPRING_VELOCITY = 5.5;
+const CLICK_INITIAL_VELOCITY = 2.2;
 const DESKTOP_PAGE_CAPACITIES = [3, 4, 4, 3, 3, 3, 4, 4] as const;
 const SSR_DEFAULT_LAYOUT = { isDesktop: true, photosPerSpread: 7 };
 
@@ -230,8 +238,7 @@ function getViewportLayout() {
   }
   const width = window.innerWidth;
   if (width >= 1024) return { isDesktop: true, photosPerSpread: 7 };
-  if (width >= 640) return { isDesktop: false, photosPerSpread: 2 };
-  return { isDesktop: false, photosPerSpread: 1 };
+  return { isDesktop: false, photosPerSpread: 4 };
 }
 
 function isInteractiveNoFlip(target: EventTarget | null): boolean {
@@ -253,8 +260,6 @@ export function WeddingAlbumView({
   onJumpToNewest,
   onLoadMore,
   onSelectPhoto,
-  onLike,
-  onOpenPolaroid,
   onPageChange,
 }: WeddingAlbumViewProps) {
   // Deterministic SSR initial state prevents React hydration mismatch on < 1024px viewports (BUG-5)
@@ -279,8 +284,8 @@ export function WeddingAlbumView({
   const dragRef = useRef<DragTracker | null>(null);
   const didDragRef = useRef(false);
   const prevLayoutRef = useRef(SSR_DEFAULT_LAYOUT);
-  const finishTimerRef = useRef<number | null>(null);
   const rafIdRef = useRef<number | null>(null);
+  const rubberRafIdRef = useRef<number | null>(null);
   const turnSeqRef = useRef(0);
   const activeTurnIdRef = useRef<number | null>(null);
   const lastHandledStickVersionRef = useRef(0);
@@ -355,13 +360,13 @@ export function WeddingAlbumView({
   }, []);
 
   const clearTurnTimers = useCallback(() => {
-    if (finishTimerRef.current !== null) {
-      window.clearTimeout(finishTimerRef.current);
-      finishTimerRef.current = null;
-    }
     if (rafIdRef.current !== null) {
       window.cancelAnimationFrame(rafIdRef.current);
       rafIdRef.current = null;
+    }
+    if (rubberRafIdRef.current !== null) {
+      window.cancelAnimationFrame(rubberRafIdRef.current);
+      rubberRafIdRef.current = null;
     }
   }, []);
 
@@ -390,14 +395,53 @@ export function WeddingAlbumView({
     }
   }, [justStuckPhotoId]);
 
-  const applyDragVisuals = useCallback(
-    (deg: number, progress: number, bookOffsetPct: number) => {
+  const applyTurnVisuals = useCallback(
+    (
+      progress: number,
+      velocityProgressPerSec: number,
+      direction: 'forward' | 'backward',
+      startDeg: number,
+      targetDeg: number,
+      startOffsetPct: number,
+      targetOffsetPct: number
+    ) => {
+      const clampedProgress = Math.max(0, Math.min(1, progress));
+      const overshoot = progress - clampedProgress;
+      const deg = startDeg + (targetDeg - startDeg) * clampedProgress;
+      const bookOffsetPct =
+        startOffsetPct + (targetOffsetPct - startOffsetPct) * clampedProgress;
+      const arc = Math.sin(clampedProgress * Math.PI);
+
+      // Subtle 3D paper lift peaking mid-turn (progress = 0.5)
+      const liftPx = arc * 14;
+      const liftScale = arc * 0.018;
+
       if (leafRef.current) {
-        leafRef.current.style.transform = `rotateY(${deg}deg)`;
+        leafRef.current.style.transform = `rotateY(${deg.toFixed(3)}deg) translateZ(${liftPx.toFixed(2)}px) scale(${(1 + liftScale).toFixed(4)})`;
       }
+
+      // Weighted hardcover book recoil peaking gently mid-turn + whole-book overshoot settle
+      const velocityBoost = Math.min(1.4, 1 + Math.abs(velocityProgressPerSec) * 0.12);
+      const recoilSign = direction === 'forward' ? -1 : 1;
+      const maxRecoilDeg = layout.isDesktop ? 1.8 : 1.1;
+      const overshootRecoilDeg = overshoot * recoilSign * (layout.isDesktop ? 28 : 18);
+      const recoilDeg =
+        recoilSign * Math.min(2.5, maxRecoilDeg * velocityBoost) * arc + overshootRecoilDeg;
+      const bookScale = 1 - Math.abs(overshoot) * 0.25;
+
       if (bookRef.current) {
-        bookRef.current.style.transform = `translateX(${bookOffsetPct}%)`;
+        if (arc === 0 && overshoot === 0) {
+          bookRef.current.style.transform = layout.isDesktop
+            ? `translateX(${bookOffsetPct}%)`
+            : '';
+        } else {
+          const scalePart = overshoot !== 0 ? ` scale(${bookScale.toFixed(4)})` : '';
+          bookRef.current.style.transform = layout.isDesktop
+            ? `translateX(${bookOffsetPct.toFixed(3)}%) rotateY(${recoilDeg.toFixed(3)}deg)${scalePart}`
+            : `rotateY(${recoilDeg.toFixed(3)}deg)${scalePart}`;
+        }
       }
+
       const openChrome = Math.max(0, Math.min(1, 1 + bookOffsetPct / 25));
       const openChromeStr = String(openChrome);
       const closedChromeStr = String(1 - openChrome);
@@ -416,19 +460,65 @@ export function WeddingAlbumView({
       if (spineCreaseRef.current) {
         spineCreaseRef.current.style.opacity = openChromeStr;
       }
-      const curl = Math.sin(progress * Math.PI) * 0.82;
-      const under = (1 - progress) * 0.24;
+
+      // Dynamic curl & under-shadow opacities driven by progress + velocity
+      const velocityFactor = Math.min(0.22, Math.abs(velocityProgressPerSec) * 0.04);
+      const curl = Math.min(0.95, arc * (0.78 + velocityFactor));
+      const under = Math.max(0, (1 - clampedProgress) * (0.24 + velocityFactor * 0.25));
       if (frontCurlRef.current) {
-        frontCurlRef.current.style.opacity = String(curl);
+        frontCurlRef.current.style.opacity = curl.toFixed(3);
       }
       if (backCurlRef.current) {
-        backCurlRef.current.style.opacity = String(curl);
+        backCurlRef.current.style.opacity = curl.toFixed(3);
       }
       if (underShadowRef.current) {
-        underShadowRef.current.style.opacity = String(under);
+        underShadowRef.current.style.opacity = under.toFixed(3);
       }
     },
-    []
+    [layout.isDesktop]
+  );
+
+  const launchRubberSpringBack = useCallback(
+    (initialRubberPx: number) => {
+      if (rubberRafIdRef.current !== null) {
+        window.cancelAnimationFrame(rubberRafIdRef.current);
+        rubberRafIdRef.current = null;
+      }
+
+      const baseOffsetPct = getBookOffsetPct(currentSpread, layout.isDesktop);
+      let x = initialRubberPx;
+      let v = 0;
+      let lastTime = performance.now();
+
+      const step = (now: number) => {
+        const dt = Math.min(0.032, Math.max(0.001, (now - lastTime) / 1000));
+        lastTime = now;
+
+        const force = -RUBBER_STIFFNESS * x - RUBBER_DAMPING * v;
+        v += (force / SPRING_MASS) * dt;
+        x += v * dt;
+
+        if (Math.abs(x) < 0.1 && Math.abs(v) < 0.5) {
+          if (bookRef.current) {
+            bookRef.current.style.transform = layout.isDesktop
+              ? `translateX(${baseOffsetPct}%)`
+              : '';
+          }
+          rubberRafIdRef.current = null;
+          return;
+        }
+
+        if (bookRef.current) {
+          bookRef.current.style.transform = layout.isDesktop
+            ? `translateX(calc(${baseOffsetPct}% + ${x.toFixed(2)}px))`
+            : `translateX(${x.toFixed(2)}px)`;
+        }
+        rubberRafIdRef.current = window.requestAnimationFrame(step);
+      };
+
+      rubberRafIdRef.current = window.requestAnimationFrame(step);
+    },
+    [currentSpread, layout.isDesktop]
   );
 
   const finalizeTurn = useCallback(
@@ -457,33 +547,32 @@ export function WeddingAlbumView({
       }
 
       const direction: 'forward' | 'backward' = clamped > currentSpread ? 'forward' : 'backward';
-      const { startDeg } = getTurnAngles(direction, layout.isDesktop);
+      const { startDeg, targetDeg } = getTurnAngles(direction, layout.isDesktop);
       const startOffsetPct = getBookOffsetPct(currentSpread, layout.isDesktop);
+      const targetOffsetPct = getBookOffsetPct(clamped, layout.isDesktop);
       const turnId = ++turnSeqRef.current;
       activeTurnIdRef.current = turnId;
       clearTurnTimers();
 
-      // Paint initial startDeg & bookOffsetPct frame with transition: none; useEffect flushes layout & launches GPU transition
       setTurn({
         id: turnId,
-        phase: 'preparing',
+        phase: 'animating',
         direction,
         targetSpread: clamped,
         source: 'click',
-        angleDeg: startDeg,
-        bookOffsetPct: startOffsetPct,
+        startDeg,
+        targetDeg,
+        startOffsetPct,
+        targetOffsetPct,
+        initialProgress: 0,
+        targetProgress: 1,
+        initialVelocity: CLICK_INITIAL_VELOCITY,
         commit: true,
-        durationMs: BASE_TURN_DURATION_MS,
       });
-
-      finishTimerRef.current = window.setTimeout(() => {
-        finalizeTurn(turnId, true, clamped);
-      }, BASE_TURN_DURATION_MS + 120);
     },
     [
       clearTurnTimers,
       currentSpread,
-      finalizeTurn,
       layout.isDesktop,
       onClearJustStuck,
       prefersReducedMotion,
@@ -492,37 +581,83 @@ export function WeddingAlbumView({
     ]
   );
 
-  // Flush layout on the initial 'preparing' frame, then launch the GPU transition on the next animation frame
+  // Damped harmonic spring loop driving page-turn & snap-back physics at 60/120fps
   useEffect(() => {
-    if (!turn || turn.phase !== 'preparing') return;
-    const { id: turnId, direction, targetSpread } = turn;
-    const { targetDeg } = getTurnAngles(direction, layout.isDesktop);
-    const targetOffsetPct = getBookOffsetPct(targetSpread, layout.isDesktop);
+    if (!turn || turn.phase !== 'animating' || prefersReducedMotion) return;
 
-    leafRef.current?.getBoundingClientRect();
-    bookRef.current?.getBoundingClientRect();
+    const {
+      id: turnId,
+      direction,
+      targetSpread,
+      startDeg,
+      targetDeg,
+      startOffsetPct,
+      targetOffsetPct,
+      initialProgress,
+      targetProgress,
+      initialVelocity,
+      commit,
+    } = turn;
 
-    const rafId = window.requestAnimationFrame(() => {
-      setTurn((prev) =>
-        prev && prev.id === turnId && prev.phase === 'preparing'
-          ? {
-              ...prev,
-              phase: 'animating',
-              angleDeg: targetDeg,
-              bookOffsetPct: targetOffsetPct,
-            }
-          : prev
-      );
-    });
-    rafIdRef.current = rafId;
+    let x = initialProgress;
+    let v = initialVelocity;
+    let lastTime = performance.now();
+    const startTime = lastTime;
+
+    applyTurnVisuals(x, v, direction, startDeg, targetDeg, startOffsetPct, targetOffsetPct);
+
+    const step = (now: number) => {
+      if (activeTurnIdRef.current !== turnId) return;
+
+      const dt = Math.min(0.032, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      const displacement = x - targetProgress;
+      const acceleration = (-SPRING_STIFFNESS * displacement - SPRING_DAMPING * v) / SPRING_MASS;
+      v += acceleration * dt;
+      x += v * dt;
+
+      // Clamp overshoot cleanly so rotateY never glitches past physical paper settle
+      if (x > 1 + MAX_OVERSHOOT_PROGRESS) {
+        x = 1 + MAX_OVERSHOOT_PROGRESS;
+        if (v > 0) v *= -0.25;
+      } else if (x < -MAX_OVERSHOOT_PROGRESS) {
+        x = -MAX_OVERSHOOT_PROGRESS;
+        if (v < 0) v *= -0.25;
+      }
+
+      applyTurnVisuals(x, v, direction, startDeg, targetDeg, startOffsetPct, targetOffsetPct);
+
+      const settled =
+        (Math.abs(x - targetProgress) < 0.003 && Math.abs(v) < 0.03) ||
+        now - startTime > 1200;
+
+      if (settled) {
+        applyTurnVisuals(
+          targetProgress,
+          0,
+          direction,
+          startDeg,
+          targetDeg,
+          startOffsetPct,
+          targetOffsetPct
+        );
+        finalizeTurn(turnId, commit, targetSpread);
+        return;
+      }
+
+      rafIdRef.current = window.requestAnimationFrame(step);
+    };
+
+    rafIdRef.current = window.requestAnimationFrame(step);
 
     return () => {
-      window.cancelAnimationFrame(rafId);
-      if (rafIdRef.current === rafId) {
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
         rafIdRef.current = null;
       }
     };
-  }, [layout.isDesktop, turn]);
+  }, [applyTurnVisuals, finalizeTurn, prefersReducedMotion, turn?.id, turn?.phase]);
 
   const handleNext = useCallback(() => {
     if (currentSpread < totalSpreads) goToSpread(currentSpread + 1);
@@ -570,6 +705,11 @@ export function WeddingAlbumView({
     if (turn !== null) return;
     if (isInteractiveNoFlip(e.target)) return;
 
+    if (rubberRafIdRef.current !== null) {
+      window.cancelAnimationFrame(rubberRafIdRef.current);
+      rubberRafIdRef.current = null;
+    }
+
     const rect = stageRef.current?.getBoundingClientRect();
     const pageWidth = rect ? (layout.isDesktop ? rect.width / 2 : rect.width) : 360;
 
@@ -592,6 +732,7 @@ export function WeddingAlbumView({
       startOffsetPct: 0,
       targetOffsetPct: 0,
       progress: 0,
+      rubberPx: 0,
     };
   };
 
@@ -602,7 +743,8 @@ export function WeddingAlbumView({
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
     const dt = Math.max(1, e.timeStamp - drag.lastTime);
-    drag.velocityX = (e.clientX - drag.lastX) / dt;
+    const instantVelocity = (e.clientX - drag.lastX) / dt;
+    drag.velocityX = drag.velocityX * 0.3 + instantVelocity * 0.7;
     drag.lastX = e.clientX;
     drag.lastTime = e.timeStamp;
 
@@ -620,28 +762,52 @@ export function WeddingAlbumView({
           direction === 'forward' ? currentSpread + 1 : currentSpread - 1;
 
         if (targetSpread < 0 || targetSpread > totalSpreads) {
-          drag.locked = 'vertical';
-          return;
-        }
-
-        const { startDeg, targetDeg } = getTurnAngles(direction, layout.isDesktop);
-        drag.locked = 'horizontal';
-        drag.direction = direction;
-        drag.targetSpread = targetSpread;
-        drag.startDeg = startDeg;
-        drag.targetDeg = targetDeg;
-        drag.startOffsetPct = getBookOffsetPct(currentSpread, layout.isDesktop);
-        drag.targetOffsetPct = getBookOffsetPct(targetSpread, layout.isDesktop);
-        didDragRef.current = true;
-        justLocked = true;
-        try {
-          e.currentTarget.setPointerCapture(e.pointerId);
-        } catch {
-          // Ignore if capture unavailable
+          if (prefersReducedMotion) {
+            drag.locked = 'vertical';
+            return;
+          }
+          drag.locked = 'rubber';
+          didDragRef.current = true;
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore if capture unavailable
+          }
+        } else {
+          const { startDeg, targetDeg } = getTurnAngles(direction, layout.isDesktop);
+          drag.locked = 'horizontal';
+          drag.direction = direction;
+          drag.targetSpread = targetSpread;
+          drag.startDeg = startDeg;
+          drag.targetDeg = targetDeg;
+          drag.startOffsetPct = getBookOffsetPct(currentSpread, layout.isDesktop);
+          drag.targetOffsetPct = getBookOffsetPct(targetSpread, layout.isDesktop);
+          didDragRef.current = true;
+          justLocked = true;
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore if capture unavailable
+          }
         }
       } else {
         return;
       }
+    }
+
+    if (drag.locked === 'rubber') {
+      const overscrollDx =
+        currentSpread === 0 ? Math.max(0, dx) : Math.min(0, dx);
+      const sign = overscrollDx >= 0 ? 1 : -1;
+      const rubberPx = sign * MAX_RUBBER_PX * (1 - Math.exp(-Math.abs(overscrollDx) / 90));
+      drag.rubberPx = rubberPx;
+      const baseOffsetPct = getBookOffsetPct(currentSpread, layout.isDesktop);
+      if (bookRef.current) {
+        bookRef.current.style.transform = layout.isDesktop
+          ? `translateX(calc(${baseOffsetPct}% + ${rubberPx.toFixed(2)}px))`
+          : `translateX(${rubberPx.toFixed(2)}px)`;
+      }
+      return;
     }
 
     if (!drag.direction) return;
@@ -653,32 +819,43 @@ export function WeddingAlbumView({
 
     if (prefersReducedMotion) return;
 
+    const signedVelocityPxPerMs = drag.direction === 'forward' ? -drag.velocityX : drag.velocityX;
+    const velocityProgressPerSec = Math.max(
+      -MAX_SPRING_VELOCITY,
+      Math.min(MAX_SPRING_VELOCITY, (signedVelocityPxPerMs * 1000) / drag.pageWidth)
+    );
+
     if (justLocked) {
       const turnId = ++turnSeqRef.current;
       drag.turnId = turnId;
       activeTurnIdRef.current = turnId;
       const clampedInitialProgress = Math.min(0.99, Math.max(0.01, progress));
-      const initialDeg =
-        drag.startDeg + (drag.targetDeg - drag.startDeg) * clampedInitialProgress;
-      const initialOffsetPct =
-        drag.startOffsetPct +
-        (drag.targetOffsetPct - drag.startOffsetPct) * clampedInitialProgress;
       setTurn({
         id: turnId,
         phase: 'dragging',
         direction: drag.direction,
         targetSpread: drag.targetSpread,
         source: 'drag',
-        angleDeg: initialDeg,
-        bookOffsetPct: initialOffsetPct,
+        startDeg: drag.startDeg,
+        targetDeg: drag.targetDeg,
+        startOffsetPct: drag.startOffsetPct,
+        targetOffsetPct: drag.targetOffsetPct,
+        initialProgress: clampedInitialProgress,
+        targetProgress: 0,
+        initialVelocity: 0,
         commit: false,
-        durationMs: 0,
       });
     } else {
       // Direct GPU DOM mutation: 0 React re-renders during drag
-      const currentOffsetPct =
-        drag.startOffsetPct + (drag.targetOffsetPct - drag.startOffsetPct) * progress;
-      applyDragVisuals(currentDeg, progress, currentOffsetPct);
+      applyTurnVisuals(
+        progress,
+        velocityProgressPerSec,
+        drag.direction,
+        drag.startDeg,
+        drag.targetDeg,
+        drag.startOffsetPct,
+        drag.targetOffsetPct
+      );
     }
   };
 
@@ -695,13 +872,23 @@ export function WeddingAlbumView({
       }
     }
 
+    if (drag.locked === 'rubber') {
+      window.setTimeout(() => {
+        didDragRef.current = false;
+      }, 50);
+      launchRubberSpringBack(drag.rubberPx);
+      return;
+    }
+
     if (drag.locked !== 'horizontal' || !drag.direction) return;
 
     const dx = e.clientX - drag.startX;
     const signedDelta = drag.direction === 'forward' ? -dx : dx;
     const progress = Math.max(0, Math.min(1, signedDelta / drag.pageWidth));
     const currentDeg = drag.startDeg + (drag.targetDeg - drag.startDeg) * progress;
-    const signedVelocity = drag.direction === 'forward' ? -drag.velocityX : drag.velocityX;
+    const releaseIdleMs = Math.max(0, e.timeStamp - drag.lastTime);
+    const effectiveVelocityX = releaseIdleMs > 60 ? 0 : drag.velocityX;
+    const signedVelocity = drag.direction === 'forward' ? -effectiveVelocityX : effectiveVelocityX;
     const shouldCommit = !cancelled && (progress >= 0.25 || signedVelocity >= 0.45);
 
     window.setTimeout(() => {
@@ -721,34 +908,34 @@ export function WeddingAlbumView({
     }
 
     const finalDeg = shouldCommit ? drag.targetDeg : drag.startDeg;
-    const finalOffsetPct = shouldCommit ? drag.targetOffsetPct : drag.startOffsetPct;
     const remainingDeg = Math.abs(finalDeg - currentDeg);
 
-    if (remainingDeg < 0.5) {
+    if (remainingDeg < 0.5 && Math.abs(signedVelocity) < 0.15) {
       finalizeTurn(drag.turnId, shouldCommit, drag.targetSpread);
       return;
     }
 
-    const durationMs = shouldCommit
-      ? Math.max(180, Math.round((remainingDeg / 180) * BASE_TURN_DURATION_MS))
-      : Math.max(160, Math.round((remainingDeg / 180) * BASE_SNAPBACK_DURATION_MS));
+    const injectedVelocity = Math.max(
+      -MAX_SPRING_VELOCITY,
+      Math.min(MAX_SPRING_VELOCITY, (signedVelocity * 1000) / drag.pageWidth)
+    );
 
+    clearTurnTimers();
     setTurn({
       id: drag.turnId,
       phase: 'animating',
       direction: drag.direction,
       targetSpread: drag.targetSpread,
       source: 'drag',
-      angleDeg: finalDeg,
-      bookOffsetPct: finalOffsetPct,
+      startDeg: drag.startDeg,
+      targetDeg: drag.targetDeg,
+      startOffsetPct: drag.startOffsetPct,
+      targetOffsetPct: drag.targetOffsetPct,
+      initialProgress: progress,
+      targetProgress: shouldCommit ? 1 : 0,
+      initialVelocity: injectedVelocity,
       commit: shouldCommit,
-      durationMs,
     });
-
-    clearTurnTimers();
-    finishTimerRef.current = window.setTimeout(() => {
-      finalizeTurn(drag.turnId, shouldCommit, drag.targetSpread);
-    }, durationMs + 120);
   };
 
   const handleSelectPhotoSafe = useCallback(
@@ -831,72 +1018,39 @@ export function WeddingAlbumView({
     />
   );
 
-  // Render Load More or Editorial Colophon card for the final page
+  // Render Load More card for the final page when additional pages exist
   const renderEndCard = (compact: boolean) => {
-    if (nextCursor) {
-      return (
-        <div
-          className={[
-            'rounded-xl border border-dashed border-[#d8cbb9] bg-[#faf6ef]/90',
-            compact
-              ? 'flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 text-left'
-              : 'flex flex-col items-center justify-center px-5 py-7 text-center',
-          ].join(' ')}
-        >
-          <div className={compact ? 'flex items-center gap-2' : 'flex flex-col items-center'}>
-            <BookOpen className="h-4 w-4 shrink-0 text-[#b86b52]" aria-hidden="true" />
-            <p className="font-serif-display text-sm font-medium text-[#1f1c1a]">
-              More wedding memories await
-            </p>
-          </div>
-          <button
-            type="button"
-            data-no-flip="true"
-            disabled={loadingMore}
-            onClick={(e) => {
-              e.stopPropagation();
-              onLoadMore();
-            }}
-            className={[
-              'inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-full bg-[#b86b52] px-5 py-2 text-xs font-semibold text-white transition hover:bg-[#9e533b] disabled:opacity-60',
-              compact ? '' : 'mt-3',
-            ].join(' ')}
-          >
-            {loadingMore ? 'Opening more pages…' : 'Load More Pages'}
-          </button>
-        </div>
-      );
-    }
+    if (!nextCursor) return null;
 
     return (
       <div
         className={[
-          'rounded-xl border border-[#ece4d8] bg-[#faf6ef]/70',
+          'rounded-xl border border-dashed border-[#d8cbb9] bg-[#faf6ef]/90',
           compact
             ? 'flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 text-left'
-            : 'flex flex-col items-center justify-center px-5 py-6 text-center',
+            : 'flex flex-col items-center justify-center px-5 py-7 text-center',
         ].join(' ')}
       >
         <div className={compact ? 'flex items-center gap-2' : 'flex flex-col items-center'}>
-          <Sparkles className="h-4 w-4 shrink-0 text-[#b88a5a]" aria-hidden="true" />
-          <p className="font-serif-display text-sm italic text-[#665e57]">
-            The story continues…
+          <BookOpen className="h-4 w-4 shrink-0 text-[#b86b52]" aria-hidden="true" />
+          <p className="font-serif-display text-sm font-medium text-[#1f1c1a]">
+            More wedding memories await
           </p>
         </div>
         <button
           type="button"
           data-no-flip="true"
+          disabled={loadingMore}
           onClick={(e) => {
             e.stopPropagation();
-            onOpenPolaroid();
+            onLoadMore();
           }}
           className={[
-            'inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#dfd5c8] bg-white px-4 py-2 text-xs font-semibold text-[#1f1c1a] transition hover:bg-[#f5efe6]',
-            compact ? '' : 'mt-2.5',
+            'inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-full bg-[#b86b52] px-5 py-2 text-xs font-semibold text-white transition hover:bg-[#9e533b] disabled:opacity-60',
+            compact ? '' : 'mt-3',
           ].join(' ')}
         >
-          <Aperture className="h-3.5 w-3.5 text-[#b86b52]" aria-hidden="true" />
-          Take a Polaroid
+          {loadingMore ? 'Opening more pages…' : 'Load More Pages'}
         </button>
       </div>
     );
@@ -932,7 +1086,7 @@ export function WeddingAlbumView({
     return (
       <div
         className={[
-          'relative flex h-full w-full flex-col justify-between bg-[var(--album-page-bg)] px-5 pt-4 pb-3 xl:px-7 xl:pt-5 xl:pb-3.5',
+          'relative flex h-full w-full flex-col justify-between overflow-hidden bg-[var(--album-page-bg)] px-5 pt-4 pb-3 xl:px-7 xl:pt-5 xl:pb-3.5',
           side === 'left'
             ? 'rounded-l-2xl border border-[#e2d8ca] border-r-[#ece4d8]/80'
             : 'rounded-r-2xl border border-l-0 border-[#e2d8ca]',
@@ -967,13 +1121,12 @@ export function WeddingAlbumView({
                   onSelect={() => {
                     if (interactive) handleSelectPhotoSafe(globalIndex);
                   }}
-                  onLike={onLike}
                 />
               </div>
             );
           })}
 
-          {isFinalRightPage && halfItems.length <= 2 && (
+          {isFinalRightPage && nextCursor && halfItems.length <= 2 && (
             <div
               className={
                 halfItems.length === 0
@@ -988,7 +1141,7 @@ export function WeddingAlbumView({
           )}
         </div>
 
-        {isFinalRightPage && halfItems.length >= 3 && (
+        {isFinalRightPage && nextCursor && halfItems.length >= 3 && (
           <div className="mt-2.5 w-full">{renderEndCard(true)}</div>
         )}
 
@@ -1004,7 +1157,7 @@ export function WeddingAlbumView({
     );
   };
 
-  // Render a single Mobile/Tablet page (1 Polaroid on mobile, 2 side-by-side on tablet)
+  // Render a single Mobile/Tablet page (2x2 Polaroid grid: 3-4 Polaroids per page)
   const renderMobilePage = (
     spreadIndex: number,
     interactive: boolean,
@@ -1012,46 +1165,30 @@ export function WeddingAlbumView({
   ) => {
     const items = getSpreadPhotos(spreadIndex);
     const isFinalPage = spreadIndex === totalSpreads;
-    const isTabletLandscape = layout.photosPerSpread === 2;
-    const useTwoCol =
-      isTabletLandscape && (items.length >= 2 || (isFinalPage && items.length === 1));
 
     return (
-      <div className="relative flex h-full min-h-[460px] sm:min-h-[440px] w-full flex-col justify-between overflow-hidden rounded-l-md rounded-r-2xl border border-[#e5dccf] bg-[var(--album-page-bg)] py-4 pr-5 pl-6">
+      <div className="relative flex h-full w-full min-w-0 flex-col justify-between overflow-hidden rounded-l-md rounded-r-2xl border border-[#e5dccf] bg-[var(--album-page-bg)] px-3 py-3 pl-4 sm:px-5 sm:py-4 sm:pl-6">
         {/* Subtle left spine crease */}
         <div
           aria-hidden="true"
           className="album-mobile-spine pointer-events-none absolute inset-y-0 left-0 w-3.5"
         />
 
-        <div
-          className={[
-            'my-auto',
-            useTwoCol
-              ? 'grid grid-cols-2 items-center gap-3.5'
-              : 'flex flex-col items-center gap-4',
-          ].join(' ')}
-        >
+        <div className="my-auto grid min-w-0 grid-cols-2 items-start gap-2.5 sm:gap-3">
           {items.map(({ photo, globalIndex }, slot) => (
             <div
               key={photo.id}
               className={[
-                'mx-auto w-full',
-                isTabletLandscape
-                  ? items.length >= 2
-                    ? slot === 0
-                      ? 'max-w-[260px] -translate-y-1.5'
-                      : 'max-w-[260px] translate-y-1.5'
-                    : 'max-w-[260px]'
-                  : 'max-w-[330px]',
+                'mx-auto w-full min-w-0',
+                slot % 2 === 0 ? '-translate-y-0.5' : 'translate-y-0.5',
               ].join(' ')}
             >
               <PolaroidCard
                 photo={photo}
                 variant="album"
-                compact={isTabletLandscape}
+                density="scrapbook"
                 tiltDeg={(spreadIndex + slot) % 2 === 1 ? -1.1 : 1.1}
-                priority={spreadIndex === 1 && globalIndex === 0}
+                priority={spreadIndex === 1 && globalIndex < 4}
                 eagerSync={eagerSync}
                 isJustStuck={Boolean(
                   interactive && justStuckPhotoId && photo.id === justStuckPhotoId && spreadIndex === 1
@@ -1059,28 +1196,20 @@ export function WeddingAlbumView({
                 onSelect={() => {
                   if (interactive) handleSelectPhotoSafe(globalIndex);
                 }}
-                onLike={onLike}
               />
             </div>
           ))}
 
-          {isFinalPage && (
-            <div
-              className={
-                useTwoCol && items.length >= 2
-                  ? 'col-span-2 mx-auto w-full'
-                  : useTwoCol && items.length === 1
-                    ? 'mx-auto w-full max-w-[260px]'
-                    : 'mx-auto w-full max-w-[330px]'
-              }
-            >
-              {renderEndCard(!useTwoCol || items.length >= 2)}
+          {isFinalPage && nextCursor && (
+            <div className="col-span-2 mx-auto w-full">
+              {renderEndCard(true)}
             </div>
           )}
         </div>
 
-        <div className="mt-3 flex items-center justify-end text-xs text-[#8a8076]">
-          <span className="font-serif-display">{spreadIndex}</span>
+        <div className="mt-1.5 flex min-w-0 shrink-0 items-center justify-between gap-2 text-[#8a8076] sm:mt-2">
+          <span className="font-serif-display shrink-0 text-xs">{spreadIndex}</span>
+          <span className="truncate text-[11px] text-[#8a8076]">Swipe left to browse album</span>
         </div>
 
         {/* Right stacked paper edge */}
@@ -1092,22 +1221,6 @@ export function WeddingAlbumView({
     );
   };
 
-  // GPU-only transition style for the 3D turning leaf & cast shadows
-  const leafTransition =
-    turn && turn.phase === 'animating'
-      ? `transform ${turn.durationMs}ms ${PAPER_TURN_EASING}`
-      : 'none';
-
-  const isClickAnimating = Boolean(
-    turn && turn.source === 'click' && turn.phase === 'animating'
-  );
-  const isDragAnimating = Boolean(
-    turn && turn.source === 'drag' && turn.phase === 'animating'
-  );
-  const dragShadowTransition = isDragAnimating
-    ? `opacity ${turn?.durationMs ?? 240}ms ${PAPER_TURN_EASING}`
-    : 'none';
-
   const isDesktopClosedIdle = layout.isDesktop && currentSpread === 0 && !turn;
   const isDesktopOpeningFromCover = Boolean(
     layout.isDesktop && turn && currentSpread === 0 && turn.direction === 'forward'
@@ -1117,22 +1230,16 @@ export function WeddingAlbumView({
   );
   const isLeftBaseTransparent =
     isDesktopClosedIdle || isDesktopOpeningFromCover || isDesktopClosingToCover;
+  const initialTurnProgress = turn ? turn.initialProgress : 0;
+  const initialLeafDeg = turn
+    ? turn.startDeg + (turn.targetDeg - turn.startDeg) * initialTurnProgress
+    : 0;
   const desktopBookOffsetPct = turn
-    ? turn.bookOffsetPct
+    ? turn.startOffsetPct + (turn.targetOffsetPct - turn.startOffsetPct) * initialTurnProgress
     : getBookOffsetPct(currentSpread, layout.isDesktop);
   const openChromeOpacity = Math.max(0, Math.min(1, 1 + desktopBookOffsetPct / 25));
-  const openChromeTransition =
-    turn && turn.phase === 'animating'
-      ? `opacity ${turn.durationMs}ms ${PAPER_TURN_EASING}`
-      : 'none';
-  const dragCurlOpacity = isDragAnimating ? 0 : turn?.source === 'click' ? 0 : 0.02;
-  const dragUnderOpacity = isDragAnimating
-    ? turn?.commit
-      ? 0
-      : 0.24
-    : turn?.source === 'click'
-      ? 0.24
-      : 0.239;
+  const initialCurlOpacity = Math.sin(initialTurnProgress * Math.PI) * 0.78;
+  const initialUnderOpacity = (1 - initialTurnProgress) * 0.24;
 
   return (
     <section
@@ -1146,8 +1253,8 @@ export function WeddingAlbumView({
       </div>
 
       {/* Non-jarring Live SSE pill when viewing inner pages */}
-      <div className="mb-4 min-h-[44px] flex items-center justify-center" aria-live="polite">
-        {pendingNewCount > 0 && (
+      {pendingNewCount > 0 && (
+        <div className="mb-3 flex justify-center" aria-live="polite">
           <button
             type="button"
             onClick={handleJumpClick}
@@ -1161,8 +1268,8 @@ export function WeddingAlbumView({
               ? 'New photo added · Jump to Page 1'
               : `${pendingNewCount} new photos · Jump to Page 1`}
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* 3D Book Stage (constant geometry across Cover & Open Spreads) */}
       <div
@@ -1176,9 +1283,7 @@ export function WeddingAlbumView({
           'relative w-full select-none',
           layout.isDesktop
             ? 'max-w-6xl'
-            : layout.photosPerSpread === 2
-              ? 'max-w-[600px]'
-              : 'max-w-[400px]',
+            : 'max-w-[440px] sm:max-w-[540px]',
         ].join(' ')}
       >
         {/* DESKTOP VIEW (>= 1024px) — Static 3D perspective stage wrapping GPU sliding book */}
@@ -1189,10 +1294,9 @@ export function WeddingAlbumView({
               key={prefersReducedMotion ? `spread-${currentSpread}-${reducedFadeKey}` : 'desktop-book'}
               style={{
                 transform: `translateX(${desktopBookOffsetPct}%)`,
-                transition: leafTransition,
               }}
               className={[
-                'album-book-slide relative grid min-h-[560px] xl:min-h-[610px] w-full grid-cols-2',
+                'album-book-slide relative grid h-[410px] sm:h-[480px] lg:h-[580px] xl:h-[610px] w-full grid-cols-2',
                 prefersReducedMotion ? 'album-reduced-fade' : '',
               ].join(' ')}
             >
@@ -1202,7 +1306,6 @@ export function WeddingAlbumView({
                 aria-hidden="true"
                 style={{
                   opacity: 1 - openChromeOpacity,
-                  transition: openChromeTransition,
                 }}
                 className="album-book-shadow pointer-events-none absolute inset-y-0 left-1/2 right-0 z-0 rounded-l-md rounded-r-2xl"
               />
@@ -1211,7 +1314,6 @@ export function WeddingAlbumView({
                 aria-hidden="true"
                 style={{
                   opacity: openChromeOpacity,
-                  transition: openChromeTransition,
                 }}
                 className="album-book-shadow pointer-events-none absolute inset-0 z-0 rounded-2xl"
               />
@@ -1222,7 +1324,6 @@ export function WeddingAlbumView({
                 aria-hidden="true"
                 style={{
                   opacity: openChromeOpacity,
-                  transition: openChromeTransition,
                 }}
                 className="album-paper-edge-left pointer-events-none absolute inset-y-2 -left-1.5 z-0 w-1.5 rounded-l-md border border-r-0 border-[#dfd5c8]"
               />
@@ -1231,16 +1332,15 @@ export function WeddingAlbumView({
                 aria-hidden="true"
                 style={{
                   opacity: openChromeOpacity,
-                  transition: openChromeTransition,
                 }}
                 className="album-paper-edge-right pointer-events-none absolute inset-y-2 -right-1.5 z-0 w-1.5 rounded-r-md border border-l-0 border-[#dfd5c8]"
               />
 
               {/* Layer 1: Static Left Base Page (100% transparent when on/turning to/from Cover) */}
               {isLeftBaseTransparent ? (
-                <div aria-hidden="true" className="pointer-events-none relative z-10 h-full" />
+                <div aria-hidden="true" className="pointer-events-none relative z-10 h-full overflow-hidden" />
               ) : (
-                <div className="relative z-10 h-full">
+                <div className="relative z-10 h-full overflow-hidden rounded-l-2xl">
                   {turn ? (
                     turn.direction === 'forward' ? (
                       renderDesktopHalf(currentSpread, 'left', false, true)
@@ -1257,21 +1357,16 @@ export function WeddingAlbumView({
                       ref={underShadowRef}
                       aria-hidden="true"
                       style={{
-                        opacity: dragUnderOpacity,
-                        transition: dragShadowTransition,
-                        animationDuration: isClickAnimating ? `${turn.durationMs}ms` : undefined,
+                        opacity: initialUnderOpacity,
                       }}
-                      className={[
-                        'pointer-events-none absolute inset-0 z-20 rounded-l-2xl bg-[#1f1c1a]',
-                        isClickAnimating ? 'album-under-shadow-reveal' : '',
-                      ].join(' ')}
+                      className="pointer-events-none absolute inset-0 z-20 rounded-l-2xl bg-[#1f1c1a]"
                     />
                   )}
                 </div>
               )}
 
               {/* Layer 2: Static Right Base Page (Closed Cover when idle on 0, Page 2+ otherwise) */}
-              <div className="relative z-10 h-full">
+              <div className="relative z-10 h-full overflow-hidden rounded-r-2xl">
                 {isDesktopClosedIdle ? (
                   renderCover(true)
                 ) : turn ? (
@@ -1290,14 +1385,9 @@ export function WeddingAlbumView({
                     ref={underShadowRef}
                     aria-hidden="true"
                     style={{
-                      opacity: dragUnderOpacity,
-                      transition: dragShadowTransition,
-                      animationDuration: isClickAnimating ? `${turn.durationMs}ms` : undefined,
+                      opacity: initialUnderOpacity,
                     }}
-                    className={[
-                      'pointer-events-none absolute inset-0 z-20 rounded-r-2xl bg-[#1f1c1a]',
-                      isClickAnimating ? 'album-under-shadow-reveal' : '',
-                    ].join(' ')}
+                    className="pointer-events-none absolute inset-0 z-20 rounded-r-2xl bg-[#1f1c1a]"
                   />
                 )}
               </div>
@@ -1308,7 +1398,6 @@ export function WeddingAlbumView({
                 aria-hidden="true"
                 style={{
                   opacity: openChromeOpacity,
-                  transition: openChromeTransition,
                 }}
                 className="album-spine-crease pointer-events-none absolute inset-y-0 left-1/2 z-20 w-12 -translate-x-1/2"
               />
@@ -1344,18 +1433,8 @@ export function WeddingAlbumView({
                 <div
                   key={turn.id}
                   ref={leafRef}
-                  onTransitionEnd={(e) => {
-                    if (
-                      e.target === e.currentTarget &&
-                      e.propertyName === 'transform' &&
-                      turn.phase === 'animating'
-                    ) {
-                      finalizeTurn(turn.id, turn.commit, turn.targetSpread);
-                    }
-                  }}
                   style={{
-                    transform: `rotateY(${turn.angleDeg}deg)`,
-                    transition: leafTransition,
+                    transform: `rotateY(${initialLeafDeg}deg)`,
                   }}
                   className={[
                     'album-leaf pointer-events-none absolute inset-y-0 z-30 w-1/2',
@@ -1367,7 +1446,7 @@ export function WeddingAlbumView({
                   {/* Front face (leaving page: visible 0deg -> +-90deg) */}
                   <div
                     className={[
-                      'album-leaf-face absolute inset-0 overflow-hidden',
+                      'album-leaf-face absolute inset-0 h-full overflow-hidden',
                       turn.direction === 'forward'
                         ? currentSpread === 0
                           ? 'rounded-l-md rounded-r-2xl'
@@ -1384,16 +1463,13 @@ export function WeddingAlbumView({
                       ref={frontCurlRef}
                       aria-hidden="true"
                       style={{
-                        opacity: dragCurlOpacity,
-                        transition: dragShadowTransition,
-                        animationDuration: isClickAnimating ? `${turn.durationMs}ms` : undefined,
+                        opacity: initialCurlOpacity,
                       }}
                       className={[
                         'pointer-events-none absolute inset-0',
                         turn.direction === 'forward'
                           ? 'album-curl-shade'
                           : 'album-curl-shade-reverse',
-                        isClickAnimating ? 'album-turn-shadow-arc' : '',
                       ].join(' ')}
                     />
                   </div>
@@ -1401,7 +1477,7 @@ export function WeddingAlbumView({
                   {/* Back face (arriving opposite page: visible +-90deg -> +-180deg) */}
                   <div
                     className={[
-                      'album-leaf-face album-leaf-back absolute inset-0 overflow-hidden',
+                      'album-leaf-face album-leaf-back absolute inset-0 h-full overflow-hidden',
                       turn.direction === 'forward'
                         ? 'rounded-l-2xl'
                         : turn.targetSpread === 0
@@ -1418,16 +1494,13 @@ export function WeddingAlbumView({
                       ref={backCurlRef}
                       aria-hidden="true"
                       style={{
-                        opacity: dragCurlOpacity,
-                        transition: dragShadowTransition,
-                        animationDuration: isClickAnimating ? `${turn.durationMs}ms` : undefined,
+                        opacity: initialCurlOpacity,
                       }}
                       className={[
                         'pointer-events-none absolute inset-0',
                         turn.direction === 'forward'
                           ? 'album-curl-shade-reverse'
                           : 'album-curl-shade',
-                        isClickAnimating ? 'album-turn-shadow-arc' : '',
                       ].join(' ')}
                     />
                   </div>
@@ -1438,14 +1511,15 @@ export function WeddingAlbumView({
         ) : (
           /* MOBILE / TABLET SINGLE-PAGE VIEW (< 1024px) — Constant single-page geometry */
           <div
+            ref={bookRef}
             key={prefersReducedMotion ? `mobile-${currentSpread}-${reducedFadeKey}` : 'mobile'}
             className={[
-              'album-stage album-book-shadow relative min-h-[460px] sm:min-h-[440px] w-full rounded-l-md rounded-r-2xl',
+              'album-stage album-book-shadow relative h-[410px] sm:h-[480px] w-full rounded-l-md rounded-r-2xl',
               prefersReducedMotion ? 'album-reduced-fade' : '',
             ].join(' ')}
           >
             {/* Base Page (already rendered underneath for zero white flash) */}
-            <div className="relative z-10 grid min-h-[460px] sm:min-h-[440px] w-full">
+            <div className="relative z-10 h-full w-full overflow-hidden rounded-l-md rounded-r-2xl">
               {turn ? (
                 turn.direction === 'forward' ? (
                   renderMobilePage(turn.targetSpread, false, true)
@@ -1463,14 +1537,9 @@ export function WeddingAlbumView({
                   ref={underShadowRef}
                   aria-hidden="true"
                   style={{
-                    opacity: dragUnderOpacity,
-                    transition: dragShadowTransition,
-                    animationDuration: isClickAnimating ? `${turn.durationMs}ms` : undefined,
+                    opacity: initialUnderOpacity,
                   }}
-                  className={[
-                    'pointer-events-none absolute inset-0 z-20 rounded-r-2xl bg-[#1f1c1a]',
-                    isClickAnimating ? 'album-under-shadow-reveal' : '',
-                  ].join(' ')}
+                  className="pointer-events-none absolute inset-0 z-20 rounded-r-2xl bg-[#1f1c1a]"
                 />
               )}
             </div>
@@ -1480,23 +1549,13 @@ export function WeddingAlbumView({
               <div
                 key={turn.id}
                 ref={leafRef}
-                onTransitionEnd={(e) => {
-                  if (
-                    e.target === e.currentTarget &&
-                    e.propertyName === 'transform' &&
-                    turn.phase === 'animating'
-                  ) {
-                    finalizeTurn(turn.id, turn.commit, turn.targetSpread);
-                  }
-                }}
                 style={{
-                  transform: `rotateY(${turn.angleDeg}deg)`,
-                  transition: leafTransition,
+                  transform: `rotateY(${initialLeafDeg}deg)`,
                 }}
                 className="album-leaf album-leaf-origin-left pointer-events-none absolute inset-0 z-30"
               >
                 {/* Front face */}
-                <div className="album-leaf-face absolute inset-0 overflow-hidden rounded-l-md rounded-r-2xl">
+                <div className="album-leaf-face absolute inset-0 h-full overflow-hidden rounded-l-md rounded-r-2xl">
                   {turn.direction === 'forward'
                     ? currentSpread === 0
                       ? renderCover(false)
@@ -1508,31 +1567,21 @@ export function WeddingAlbumView({
                     ref={frontCurlRef}
                     aria-hidden="true"
                     style={{
-                      opacity: dragCurlOpacity,
-                      transition: dragShadowTransition,
-                      animationDuration: isClickAnimating ? `${turn.durationMs}ms` : undefined,
+                      opacity: initialCurlOpacity,
                     }}
-                    className={[
-                      'album-curl-shade pointer-events-none absolute inset-0',
-                      isClickAnimating ? 'album-turn-shadow-arc' : '',
-                    ].join(' ')}
+                    className="album-curl-shade pointer-events-none absolute inset-0"
                   />
                 </div>
 
                 {/* Back face (warm archival paper underside) */}
-                <div className="album-leaf-face album-leaf-back absolute inset-0 rounded-l-2xl border border-[#e5dccf] bg-[#f4eee4]">
+                <div className="album-leaf-face album-leaf-back absolute inset-0 h-full overflow-hidden rounded-l-2xl border border-[#e5dccf] bg-[#f4eee4]">
                   <div
                     ref={backCurlRef}
                     aria-hidden="true"
                     style={{
-                      opacity: dragCurlOpacity,
-                      transition: dragShadowTransition,
-                      animationDuration: isClickAnimating ? `${turn.durationMs}ms` : undefined,
+                      opacity: initialCurlOpacity,
                     }}
-                    className={[
-                      'album-curl-shade-reverse pointer-events-none absolute inset-0',
-                      isClickAnimating ? 'album-turn-shadow-arc' : '',
-                    ].join(' ')}
+                    className="album-curl-shade-reverse pointer-events-none absolute inset-0"
                   />
                 </div>
               </div>
@@ -1541,10 +1590,10 @@ export function WeddingAlbumView({
         )}
       </div>
 
-      {/* Bottom Album Navigation Bar */}
+      {/* Bottom Album Navigation Bar (Desktop only) */}
       <nav
         aria-label="Album page navigation"
-        className="mt-6 flex flex-wrap items-center justify-center gap-3"
+        className="mt-6 hidden flex-wrap items-center justify-center gap-3 lg:flex"
       >
         <button
           type="button"
@@ -1573,16 +1622,18 @@ export function WeddingAlbumView({
           )}
         </div>
 
-        <button
-          type="button"
-          data-no-flip="true"
-          onClick={handleNext}
-          disabled={currentSpread >= totalSpreads || turn !== null}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-[#dfd5c8] bg-white px-4 py-2 text-sm font-medium text-[#1f1c1a] transition hover:bg-[#f5efe6] disabled:cursor-not-allowed disabled:opacity-45"
-        >
-          <span>{currentSpread === 0 ? 'Open' : 'Next'}</span>
-          <ChevronRight className="h-4 w-4" aria-hidden="true" />
-        </button>
+        {currentSpread > 0 && (
+          <button
+            type="button"
+            data-no-flip="true"
+            onClick={handleNext}
+            disabled={currentSpread >= totalSpreads || turn !== null}
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-[#dfd5c8] bg-white px-4 py-2 text-sm font-medium text-[#1f1c1a] transition hover:bg-[#f5efe6] disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <span>Next</span>
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+        )}
       </nav>
     </section>
   );

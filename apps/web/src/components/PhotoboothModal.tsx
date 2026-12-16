@@ -14,6 +14,7 @@ import {
 import {
   Camera,
   Check,
+  Download,
   Pin,
   RotateCcw,
   Sparkles,
@@ -29,7 +30,7 @@ import {
 } from '@wedsnap/shared';
 import { uploadPhotoDirect } from '@/lib/api';
 import { useDialogLightDismissFallback } from '@/lib/dialog';
-import { isDarkHex } from '@/lib/theme';
+import { getCanvasFontFamily, isDarkHex } from '@/lib/theme';
 
 interface PhotoboothModalProps {
   open: boolean;
@@ -193,6 +194,134 @@ function traceRoundedRect(
   ctx.closePath();
 }
 
+function drawStripPattern(
+  ctx: CanvasRenderingContext2D,
+  pattern: PhotoboothThemeConfig['pattern'],
+  textColor: string,
+  width: number,
+  height: number
+): void {
+  if (pattern === 'solid') return;
+
+  ctx.save();
+  ctx.fillStyle = textColor;
+
+  if (pattern === 'checkered') {
+    ctx.globalAlpha = 0.06;
+    const size = 24;
+    for (let y = 0; y < height; y += size) {
+      for (let x = 0; x < width; x += size) {
+        if (((x / size) + (y / size)) % 2 === 0) {
+          ctx.fillRect(x, y, size, size);
+        }
+      }
+    }
+  } else if (pattern === 'dots') {
+    ctx.globalAlpha = 0.08;
+    const step = 28;
+    for (let y = 14; y < height; y += step) {
+      for (let x = 14; x < width; x += step) {
+        ctx.beginPath();
+        ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (pattern === 'linen') {
+    ctx.globalAlpha = 0.04;
+    ctx.strokeStyle = textColor;
+    ctx.lineWidth = 1;
+    for (let y = 0; y < height; y += 8) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+      ctx.stroke();
+    }
+    for (let x = 0; x < width; x += 8) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+      ctx.stroke();
+    }
+  } else if (pattern === 'confetti') {
+    const colors = ['rgba(212, 175, 55, 0.25)', 'rgba(184, 107, 82, 0.2)', 'rgba(128, 128, 128, 0.14)'];
+    for (let i = 0; i < 160; i += 1) {
+      const x = ((i * 173 + 37) % width);
+      const y = ((i * 293 + 53) % height);
+      ctx.fillStyle = colors[i % colors.length] ?? colors[0]!;
+      ctx.beginPath();
+      ctx.arc(x, y, i % 3 === 0 ? 4 : 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawStripFrame(
+  ctx: CanvasRenderingContext2D,
+  frameStyle: PhotoboothThemeConfig['frameStyle'],
+  darkBg: boolean,
+  width: number,
+  height: number
+): void {
+  const borderColor = darkBg ? 'rgba(255, 253, 249, 0.18)' : 'rgba(31, 28, 26, 0.14)';
+
+  if (frameStyle === 'gold-foil') {
+    const grad = ctx.createLinearGradient(0, 0, width, height);
+    grad.addColorStop(0, '#D4AF37');
+    grad.addColorStop(0.5, '#F5E6A3');
+    grad.addColorStop(1, '#B8860B');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 12;
+    ctx.strokeRect(6, 6, width - 12, height - 12);
+    ctx.strokeStyle = 'rgba(212, 175, 55, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(20, 20, width - 40, height - 40);
+    return;
+  }
+
+  if (frameStyle === 'double-line') {
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(8, 8, width - 16, height - 16);
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(18, 18, width - 36, height - 36);
+    return;
+  }
+
+  if (frameStyle === 'polaroid-thin') {
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, width - 2, height - 2);
+    return;
+  }
+
+  if (frameStyle === 'film-perforated') {
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(2, 2, width - 4, height - 4);
+    ctx.save();
+    ctx.fillStyle = darkBg ? 'rgba(255, 253, 249, 0.24)' : 'rgba(31, 28, 26, 0.22)';
+    const holeW = 14;
+    const holeH = 22;
+    for (let y = 26; y < height - 30; y += 44) {
+      ctx.beginPath();
+      traceRoundedRect(ctx, 10, y, holeW, holeH, 4);
+      ctx.fill();
+      ctx.beginPath();
+      traceRoundedRect(ctx, width - 10 - holeW, y, holeW, holeH, 4);
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  // 'classic'
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, width - 4, height - 4);
+}
+
 /**
  * Composites 4 captured frames into a single vertical 4-cut wedding photo strip
  * styled with the couple's live photobooth theme configuration.
@@ -204,13 +333,15 @@ async function composeFourCutStrip(
   theme: PhotoboothThemeConfig
 ): Promise<File> {
   const stripWidth = 720;
-  const paddingX = 36;
-  const paddingTop = 36;
-  const frameWidth = stripWidth - paddingX * 2; // 648
-  const frameHeight = Math.round((frameWidth * 3) / 4); // 486 (4:3)
+  const paddingX = theme.frameStyle === 'film-perforated' ? 48 : 36;
+  const headerBannerText = (theme.headerText ?? '').trim();
+  const hasHeader = Boolean(headerBannerText);
+  const paddingTop = hasHeader ? 74 : 36;
+  const frameWidth = stripWidth - paddingX * 2;
+  const frameHeight = Math.round((frameWidth * 3) / 4); // 4:3
   const gutter = 18;
   const hasMonogram = Boolean(theme.overlayImageUrl);
-  const footerHeight = hasMonogram ? 196 : 148;
+  const footerHeight = hasMonogram ? 204 : 156;
   const stripHeight =
     paddingTop +
     TOTAL_SHOTS * frameHeight +
@@ -228,15 +359,33 @@ async function composeFourCutStrip(
 
   const darkBg = isDarkHex(theme.stripBgColor);
   const frameRadius = theme.frameCorners === 'rounded' ? 16 : 0;
+  const fontFamily = getCanvasFontFamily(theme.fontStyle);
+  const isArtDeco = theme.fontStyle === 'artdeco';
+  const align = theme.textAlign ?? 'center';
+  const textX =
+    align === 'left'
+      ? paddingX
+      : align === 'right'
+        ? stripWidth - paddingX
+        : stripWidth / 2;
 
-  // Strip cardstock background
+  // Strip cardstock background & pattern
   ctx.fillStyle = theme.stripBgColor;
   ctx.fillRect(0, 0, stripWidth, stripHeight);
+  drawStripPattern(ctx, theme.pattern, theme.textColor, stripWidth, stripHeight);
+  drawStripFrame(ctx, theme.frameStyle, darkBg, stripWidth, stripHeight);
 
-  // Subtle archival inner border
-  ctx.strokeStyle = darkBg ? 'rgba(255, 253, 249, 0.16)' : 'rgba(31, 28, 26, 0.12)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(2, 2, stripWidth - 4, stripHeight - 4);
+  // Optional header banner
+  if (hasHeader) {
+    ctx.save();
+    ctx.fillStyle = theme.textColor;
+    ctx.textAlign = align;
+    ctx.textBaseline = 'middle';
+    ctx.font = `600 20px ${fontFamily}`;
+    const displayHeader = isArtDeco ? headerBannerText.toUpperCase() : headerBannerText;
+    ctx.fillText(displayHeader, textX, 40);
+    ctx.restore();
+  }
 
   const images = await Promise.all(shots.slice(0, TOTAL_SHOTS).map((s) => loadImage(s.dataUrl)));
 
@@ -277,8 +426,9 @@ async function composeFourCutStrip(
   const footerTop =
     paddingTop + TOTAL_SHOTS * frameHeight + (TOTAL_SHOTS - 1) * gutter;
   const centerX = stripWidth / 2;
+  const offsetY = theme.textOffsetY ?? 0;
 
-  let textBaseY = footerTop + 56;
+  let textBaseY = footerTop + 56 + offsetY;
   if (theme.overlayImageUrl) {
     try {
       const monogram = await loadImage(theme.overlayImageUrl, 'anonymous');
@@ -287,37 +437,50 @@ async function composeFourCutStrip(
       const scale = Math.min(maxW / monogram.naturalWidth, maxH / monogram.naturalHeight, 1);
       const drawW = Math.round(monogram.naturalWidth * scale);
       const drawH = Math.round(monogram.naturalHeight * scale);
-      ctx.drawImage(monogram, centerX - drawW / 2, footerTop + 20, drawW, drawH);
-      textBaseY = footerTop + 98;
+      const monoX =
+        align === 'left'
+          ? paddingX
+          : align === 'right'
+            ? stripWidth - paddingX - drawW
+            : centerX - drawW / 2;
+      ctx.drawImage(monogram, monoX, footerTop + 18 + offsetY, drawW, drawH);
+      textBaseY = footerTop + 98 + offsetY;
     } catch {
       // Gracefully skip monogram if image fails to load or CORS blocks canvas export
     }
   }
 
-  ctx.textAlign = 'center';
+  ctx.textAlign = align;
   ctx.textBaseline = 'middle';
   ctx.fillStyle = theme.textColor;
-  ctx.font = '600 32px Georgia, "Times New Roman", serif';
-  const rawFooter = theme.footerText?.trim() || coupleNames;
-  const displayFooter = rawFooter.length > 36 ? `${rawFooter.slice(0, 35)}…` : rawFooter;
-  ctx.fillText(displayFooter, centerX, textBaseY);
 
-  let nextY = textBaseY + 38;
+  let nextY = textBaseY;
+  if (theme.showCoupleNames) {
+    const titlePx = Math.round(32 * (theme.footerTextSize ?? 1));
+    const fontPrefix = theme.fontStyle === 'classic' ? 'italic 600' : '600';
+    ctx.font = `${fontPrefix} ${titlePx}px ${fontFamily}`;
+    const rawFooter = theme.footerText?.trim() || coupleNames;
+    const truncated = rawFooter.length > 36 ? `${rawFooter.slice(0, 35)}…` : rawFooter;
+    const displayFooter = isArtDeco ? truncated.toUpperCase() : truncated;
+    ctx.fillText(displayFooter, textX, nextY);
+    nextY += Math.max(32, Math.round(titlePx * 1.2));
+  }
+
   if (theme.showDate) {
     ctx.save();
     ctx.globalAlpha = 0.78;
     ctx.fillStyle = theme.textColor;
     ctx.font = '500 18px system-ui, -apple-system, sans-serif';
-    ctx.fillText(eventDate.toUpperCase(), centerX, nextY);
+    ctx.fillText(eventDate.toUpperCase(), textX, nextY);
     ctx.restore();
-    nextY += 30;
+    nextY += 28;
   }
 
   ctx.save();
   ctx.globalAlpha = 0.6;
   ctx.fillStyle = theme.textColor;
   ctx.font = '600 13px system-ui, -apple-system, sans-serif';
-  ctx.fillText('W E D S N A P   4 - C U T', centerX, nextY);
+  ctx.fillText('W E D S N A P   4 - C U T', textX, nextY);
   ctx.restore();
 
   const blob = await new Promise<Blob | null>((resolve) =>
@@ -821,9 +984,9 @@ export function PhotoboothModal({
         }
       }}
       {...({ closedby: isUploading ? 'none' : 'any' } as Record<string, string>)}
-      className="photobooth-dialog w-full rounded-[28px]"
+      className="photobooth-dialog m-0 h-[100dvh] w-screen max-w-none rounded-none sm:m-auto sm:h-auto sm:w-full sm:max-w-[44rem] sm:rounded-[28px]"
     >
-      <div className="studio-cardstock overflow-hidden rounded-[28px] border border-[#e9e2d8] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:p-6">
+      <div className="studio-cardstock flex h-full flex-col overflow-y-auto rounded-none border-0 p-3 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:block sm:h-auto sm:overflow-hidden sm:rounded-[28px] sm:border sm:border-[#e9e2d8] sm:p-6">
         <p className="sr-only" aria-live="polite" aria-atomic="true">
           {statusMessage}
         </p>
@@ -840,7 +1003,7 @@ export function PhotoboothModal({
         />
 
         {/* Header */}
-        <div className="mb-4 flex items-center justify-between gap-2">
+        <div className="mb-2 flex shrink-0 items-center justify-between gap-2 sm:mb-4">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e9e2d8] bg-white/85 px-3 py-1 text-xs font-medium text-[#665e57]">
             <span
               aria-hidden="true"
@@ -881,10 +1044,10 @@ export function PhotoboothModal({
 
         {/* Camera Capture Stage */}
         {isCameraStage && (
-          <div>
-            <div className="grid gap-4 md:grid-cols-[1fr_132px] md:items-stretch">
+          <div className="flex min-h-0 flex-1 flex-col sm:block">
+            <div className="flex min-h-0 flex-1 flex-col gap-2.5 md:grid md:flex-none md:grid-cols-[1fr_132px] md:items-stretch md:gap-4">
               {/* Viewfinder */}
-              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border-4 border-white bg-[#24201d] shadow-xl ring-1 ring-[#e9e2d8]/80">
+              <div className="relative my-1.5 min-h-0 w-full flex-1 overflow-hidden rounded-2xl border-4 border-white bg-[#24201d] shadow-xl ring-1 ring-[#e9e2d8]/80 sm:my-0 sm:aspect-[4/3] sm:flex-none">
                 <video
                   ref={videoRef}
                   autoPlay
@@ -954,7 +1117,7 @@ export function PhotoboothModal({
               </div>
 
               {/* 4-Slot Strip Queue (vertical on desktop, 4-column row on mobile) */}
-              <div className="flex flex-col rounded-2xl border border-[#e9e2d8] bg-[#fffdf9]/90 p-2.5 shadow-xs">
+              <div className="flex shrink-0 flex-col rounded-2xl border border-[#e9e2d8] bg-[#fffdf9]/90 p-2 shadow-xs sm:p-2.5">
                 <p className="mb-2 text-center text-[10px] font-semibold tracking-[0.16em] text-[#665e57] uppercase">
                   Strip Queue
                 </p>
@@ -998,13 +1161,13 @@ export function PhotoboothModal({
             </div>
 
             {error && (
-              <p className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-red-700">
+              <p className="mt-2 shrink-0 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-red-700 sm:mt-3">
                 {error}
               </p>
             )}
 
             {/* Symmetrical Controls Cluster */}
-            <div className="mt-5 flex items-center justify-center gap-6 sm:gap-10">
+            <div className="mt-2.5 flex shrink-0 items-center justify-center gap-6 sm:mt-5 sm:gap-10">
               <div className="flex flex-col items-center gap-1">
                 <button
                   type="button"
@@ -1106,7 +1269,7 @@ export function PhotoboothModal({
               {/* Recessed mechanical photobooth dispenser chute */}
               <div
                 aria-hidden="true"
-                className="relative z-10 mb-1.5 flex h-3.5 w-44 items-center justify-center rounded-full border border-[#dfd5c8] bg-[#e8dfd3] px-2 shadow-inner sm:w-48"
+                className="relative z-10 mb-1.5 flex h-3.5 w-36 items-center justify-center rounded-full border border-[#dfd5c8] bg-[#e8dfd3] px-2 shadow-inner sm:w-48"
               >
                 <span className="h-1.5 w-full rounded-full bg-[var(--studio-slot)] shadow-[inset_0_2px_4px_rgba(0,0,0,0.65)]" />
               </div>
@@ -1119,7 +1282,7 @@ export function PhotoboothModal({
                 onKeyDown={isEjecting ? handleStripKeyDown : undefined}
                 aria-label={isEjecting ? 'Skip strip dispenser animation' : undefined}
                 className={[
-                  'relative flex justify-center pt-1',
+                  'relative flex min-h-[44px] w-full justify-center pt-1',
                   isEjecting ? 'cursor-pointer overflow-hidden' : '',
                 ].join(' ')}
               >
@@ -1127,7 +1290,7 @@ export function PhotoboothModal({
                   src={stripPreviewUrl}
                   alt="Assembled 4-cut wedding photo strip preview"
                   className={[
-                    'max-h-[54dvh] w-auto rounded-sm border border-[#e9e2d8] bg-[#fffdf9] object-contain shadow-xl',
+                    'h-auto max-h-[46dvh] w-[132px] rounded-sm border border-[#e9e2d8] bg-[#fffdf9] object-contain shadow-xl sm:max-h-[54dvh] sm:w-[168px]',
                     isEjecting ? 'animate-photobooth-eject' : '',
                   ].join(' ')}
                 />
@@ -1199,20 +1362,33 @@ export function PhotoboothModal({
                 <button
                   type="submit"
                   disabled={isUploading}
-                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-full bg-[#b86b52] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#9e533b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:opacity-60"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#b86b52] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#9e533b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:opacity-60 sm:flex-1"
                 >
                   <Pin className="h-4 w-4" aria-hidden="true" />
                   {isUploading ? 'Pinning strip…' : 'Pin to Booth Wall'}
                 </button>
-                <button
-                  type="button"
-                  disabled={isUploading}
-                  onClick={handleRetake}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-[#dfd5c8] bg-white px-5 py-2.5 text-sm font-medium text-[#1f1c1a] transition hover:bg-[#faf8f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:opacity-40"
-                >
-                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                  Retake Strip
-                </button>
+                <div className="grid grid-cols-2 gap-2.5 sm:flex sm:items-center">
+                  <button
+                    type="button"
+                    disabled={isUploading}
+                    onClick={handleRetake}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-[#dfd5c8] bg-white px-5 py-2.5 text-sm font-medium text-[#1f1c1a] transition hover:bg-[#faf8f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:opacity-40"
+                  >
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                    Retake Strip
+                  </button>
+                  {stripPreviewUrl && (
+                    <a
+                      href={stripPreviewUrl}
+                      download={stripFile?.name || 'wedsnap-photobooth-strip.jpg'}
+                      aria-label="Save photobooth strip to device"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-[#dfd5c8] bg-white px-5 py-2.5 text-sm font-medium text-[#1f1c1a] transition hover:bg-[#faf8f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]"
+                    >
+                      <Download className="h-4 w-4" aria-hidden="true" />
+                      Save
+                    </a>
+                  )}
+                </div>
               </div>
             </div>
           </form>

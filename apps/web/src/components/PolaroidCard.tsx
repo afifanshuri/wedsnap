@@ -1,13 +1,11 @@
 'use client';
 
 import type { CSSProperties } from 'react';
-import { Heart } from 'lucide-react';
 import type { WeddingPhoto } from '@wedsnap/shared';
 
 interface PolaroidCardProps {
   photo: WeddingPhoto;
   onSelect: () => void;
-  onLike: (photoId: string) => void;
   /** Prioritize LCP images (first visible photos). */
   priority?: boolean;
   /** 'album' adds archival corner mounts and optional gentle tilt. */
@@ -27,7 +25,6 @@ interface PolaroidCardProps {
 export function PolaroidCard({
   photo,
   onSelect,
-  onLike,
   priority = false,
   variant = 'grid',
   tiltDeg = 0,
@@ -54,7 +51,7 @@ export function PolaroidCard({
           : 'hover:-translate-y-0.5 hover:shadow-md',
         isAlbum && isJustStuck ? 'album-polaroid-stick' : '',
         isScrapbook
-          ? 'polaroid-paper-frame-scrapbook p-2 pb-2.5'
+          ? 'polaroid-paper-frame-scrapbook p-1.5 pb-2 sm:p-2 sm:pb-2.5'
           : isCompact
             ? 'p-2.5 pb-4'
             : 'p-3 pb-6',
@@ -93,17 +90,20 @@ export function PolaroidCard({
           loading={priority || eagerSync ? 'eager' : 'lazy'}
           decoding={eagerSync ? 'sync' : 'async'}
           draggable={false}
-          className="aspect-[4/3] w-full object-cover select-none transition duration-500 group-hover:scale-[1.02]"
+          className={[
+            'w-full object-cover select-none transition duration-500 group-hover:scale-[1.02]',
+            isAlbum && isScrapbook ? 'aspect-[16/10] lg:aspect-[4/3]' : 'aspect-[4/3]',
+          ].join(' ')}
         />
       </button>
 
       <div
         className={
           isScrapbook
-            ? 'mt-1.5 flex items-center justify-between gap-1 px-0.5'
+            ? 'mt-1 px-0.5 sm:mt-1.5'
             : isCompact
-              ? 'mt-2 flex items-start justify-between gap-1.5 px-0.5'
-              : 'mt-2.5 flex items-start justify-between gap-2.5 px-1'
+              ? 'mt-2 px-0.5'
+              : 'mt-2.5 px-1'
         }
       >
         <div className="min-w-0">
@@ -128,37 +128,6 @@ export function PolaroidCard({
             </p>
           )}
         </div>
-
-        <button
-          type="button"
-          data-no-flip="true"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            onLike(photo.id);
-          }}
-          aria-label={`Like photo by ${photo.guestName}`}
-          className={
-            isScrapbook
-              ? '-my-2 -mr-1 inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]'
-              : [
-                  'inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-full bg-[#faf8f5] py-1.5 text-xs font-medium text-[#1f1c1a] transition hover:bg-[#f2e6df] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]',
-                  isCompact ? 'px-2.5' : 'px-3',
-                ].join(' ')
-          }
-        >
-          {isScrapbook ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#faf8f5] px-2 py-1 text-[11px] font-medium text-[#1f1c1a] transition hover:bg-[#f2e6df]">
-              <Heart className="h-3 w-3 text-[#b86b52]" aria-hidden="true" />
-              <span className="tabular-nums">{photo.likes}</span>
-            </span>
-          ) : (
-            <>
-              <Heart className="h-3.5 w-3.5 text-[#b86b52]" aria-hidden="true" />
-              {photo.likes}
-            </>
-          )}
-        </button>
       </div>
     </article>
   );

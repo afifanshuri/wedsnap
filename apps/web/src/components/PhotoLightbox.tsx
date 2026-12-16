@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef } from 'react';
-import { ChevronLeft, ChevronRight, Download, Heart, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { WeddingPhoto } from '@wedsnap/shared';
 import { useDialogLightDismissFallback } from '@/lib/dialog';
 
@@ -12,7 +12,6 @@ interface PhotoLightboxProps {
   onNext: () => void;
   hasPrev: boolean;
   hasNext: boolean;
-  onLike: (photoId: string) => void;
 }
 
 export function PhotoLightbox({
@@ -22,7 +21,6 @@ export function PhotoLightbox({
   onNext,
   hasPrev,
   hasNext,
-  onLike,
 }: PhotoLightboxProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -110,27 +108,6 @@ export function PhotoLightbox({
               {photo.caption && (
                 <p className="mt-0.5 text-sm text-stone-300">{photo.caption}</p>
               )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onLike(photo.id)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-4 py-2 text-xs font-medium text-white transition hover:bg-white/20"
-              >
-                <Heart className="h-4 w-4 text-[#e88a6d]" aria-hidden="true" />
-                {photo.likes}
-              </button>
-              <a
-                href={photo.url}
-                download
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#b86b52] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#9e533b]"
-              >
-                <Download className="h-4 w-4" aria-hidden="true" />
-                Save
-              </a>
             </div>
           </div>
         </div>

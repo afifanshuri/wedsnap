@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" fill="#faf8f5" />
+  <g stroke="#1f1c1a" stroke-width="26" stroke-linecap="butt" stroke-linejoin="round">
+    <g id="quadrant">
+      <!-- Outer camera viewfinder corner -->
+      <path d="M 104 214 V 134 Q 104 104 134 104 H 214" />
+      <!-- Inner diamond / flash curve -->
+      <path d="M 256 104 Q 256 256 104 256" />
+    </g>
+    <use href="#quadrant" transform="rotate(90 256 256)" />
+    <use href="#quadrant" transform="rotate(180 256 256)" />
+    <use href="#quadrant" transform="rotate(270 256 256)" />
+  </g>
+</svg>

@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, preHandlerHookHandler } from 'fastify';
 import type { Redis } from 'ioredis';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
@@ -10,18 +10,25 @@ import {
   MAX_VIDEO_UPLOAD_BYTES,
   MEDIA_KINDS,
   type MediaKind,
+  type WeddingEvent,
   confirmUploadSchema,
   presignUploadSchema,
 } from '@wedsnap/shared';
 import { config } from '../config.js';
 import { DuplicatePhotoError, InvalidCursorError, type DataStore } from '../db/store.js';
 import type { RealtimeHub } from '../realtime/hub.js';
-import { verifyUploadedObject, type ObjectStorage } from '../storage/objectStore.js';
+import { MIME_TO_EXT, verifyUploadedObject, type ObjectStorage } from '../storage/objectStore.js';
 import { FixedWindowLimiter } from '../utils/rateLimiter.js';
+import { signUploadToken, verifyUploadToken } from '../utils/uploadToken.js';
+
+const UPLOAD_TOKEN_TTL_MS = 15 * 60 * 1000;
 
 const VIDEO_PRESIGN_IP_LIMIT = 5;
 const VIDEO_PRESIGN_EVENT_LIMIT = 60;
 const RATE_LIMIT_WINDOW_SEC = 60;
+const MAX_SSE_STREAMS_PER_IP = 10;
+const LOCAL_OBJECT_KEY_REGEX =
+  /^events\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(polaroid|photobooth|video|theme)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.poster)?\.(jpg|png|webp|avif|heic|webm|mp4)$/i;
 
 function isMediaKind(value: string): value is MediaKind {
   return (MEDIA_KINDS as readonly string[]).includes(value);
@@ -43,14 +50,48 @@ function isValidPosterKey(eventId: string, photoId: string, posterKey: string): 
   return pattern.test(posterKey);
 }
 
+function resolveSseAllowedOrigin(requestOrigin: string | undefined): string | null {
+  if (!requestOrigin) return null;
+  if (config.corsOrigins.includes('*') || config.corsOrigins.includes(requestOrigin)) {
+    return requestOrigin;
+  }
+  return null;
+}
+
+function checkGuestUploadGate(event: WeddingEvent): { error: string; code: string } | null {
+  if (event.paymentStatus === 'draft') {
+    return {
+      error: 'This wedding album is not unlocked for uploads yet.',
+      code: 'EVENT_UNPAID',
+    };
+  }
+  if (event.uploadsLocked === true) {
+    return {
+      error: 'Uploads are currently closed by the couple.',
+      code: 'UPLOADS_LOCKED',
+    };
+  }
+  return null;
+}
+
 export async function registerPhotoRoutes(
   app: FastifyInstance,
   store: DataStore,
   storage: ObjectStorage,
   hub: RealtimeHub,
-  redis: Redis | null = null
+  redis: Redis | null,
+  requireHostAuth: preHandlerHookHandler
 ): Promise<void> {
   const videoLimiter = new FixedWindowLimiter(redis);
+  const activeSseClients = new Set<() => void>();
+  const sseStreamsByIp = new Map<string, number>();
+
+  // Drain open SSE responses before Fastify's server.close() waits on keep-alive sockets
+  app.addHook('preClose', async () => {
+    for (const closeClient of [...activeSseClients]) {
+      closeClient();
+    }
+  });
 
   // Accept raw image and video binaries for local direct-PUT dev uploads
   if (config.storageDriver === 'local') {
@@ -67,7 +108,27 @@ export async function registerPhotoRoutes(
     app.put<{ Params: { objectKey: string } }>(
       '/api/uploads/local/:objectKey',
       async (request, reply) => {
-        const objectKey = decodeURIComponent(request.params.objectKey);
+        let objectKey: string;
+        try {
+          objectKey = decodeURIComponent(request.params.objectKey);
+        } catch {
+          return reply.status(400).send({ error: 'Invalid object key encoding' });
+        }
+
+        if (!LOCAL_OBJECT_KEY_REGEX.test(objectKey)) {
+          return reply.status(400).send({ error: 'Invalid object key format' });
+        }
+
+        const rawContentType = request.headers['content-type'];
+        const normalizedMime =
+          typeof rawContentType === 'string'
+            ? (rawContentType.split(';')[0]?.trim().toLowerCase() ?? '')
+            : '';
+        const expectedExt = MIME_TO_EXT[normalizedMime];
+        if (!expectedExt || !objectKey.toLowerCase().endsWith(expectedExt)) {
+          return reply.status(400).send({ error: 'Content-Type does not match object key extension' });
+        }
+
         const body = request.body;
         if (!Buffer.isBuffer(body) || body.length === 0) {
           return reply.status(400).send({ error: 'Empty media payload' });
@@ -125,6 +186,8 @@ export async function registerPhotoRoutes(
         rateLimit: {
           max: 20,
           timeWindow: '1 minute',
+          keyGenerator: (request) =>
+            `${request.ip}:${(request.params as { slug?: string }).slug ?? ''}`,
         },
       },
     },
@@ -132,6 +195,11 @@ export async function registerPhotoRoutes(
       const event = await store.getEventBySlug(request.params.slug);
       if (!event) {
         return reply.status(404).send({ error: 'Wedding event not found' });
+      }
+
+      const gateError = checkGuestUploadGate(event);
+      if (gateError) {
+        return reply.status(403).send(gateError);
       }
 
       const parsed = presignUploadSchema.safeParse(request.body);
@@ -174,7 +242,21 @@ export async function registerPhotoRoutes(
         posterSizeBytes: parsed.data.posterSizeBytes,
       });
 
-      return reply.status(200).send(presigned);
+      const uploadToken = signUploadToken(
+        {
+          eventId: event.id,
+          objectKey: presigned.objectKey,
+          posterObjectKey: presigned.posterUpload?.posterKey ?? null,
+          mediaType: presigned.mediaKind,
+          exp: Date.now() + UPLOAD_TOKEN_TTL_MS,
+        },
+        config.uploadTokenSecret
+      );
+
+      return reply.status(200).send({
+        ...presigned,
+        uploadToken,
+      });
     }
   );
 
@@ -195,6 +277,11 @@ export async function registerPhotoRoutes(
         return reply.status(404).send({ error: 'Wedding event not found' });
       }
 
+      const gateError = checkGuestUploadGate(event);
+      if (gateError) {
+        return reply.status(403).send(gateError);
+      }
+
       const parsed = confirmUploadSchema.safeParse(request.body);
       if (!parsed.success) {
         return reply.status(400).send({
@@ -203,8 +290,36 @@ export async function registerPhotoRoutes(
         });
       }
 
-      const { photoId, mediaKind, objectKey, posterKey, durationMs, guestName, caption, width, height } =
-        parsed.data;
+      const {
+        photoId,
+        mediaKind,
+        objectKey,
+        posterKey,
+        durationMs,
+        guestName,
+        caption,
+        width,
+        height,
+        uploadToken,
+      } = parsed.data;
+
+      if (!uploadToken) {
+        return reply.status(400).send({ error: 'uploadToken is required' });
+      }
+
+      const tokenValid = verifyUploadToken(
+        uploadToken,
+        {
+          eventId: event.id,
+          objectKey,
+          posterObjectKey: posterKey ?? null,
+          mediaType: mediaKind,
+        },
+        config.uploadTokenSecret
+      );
+      if (!tokenValid) {
+        return reply.status(403).send({ error: 'Invalid or expired uploadToken' });
+      }
 
       if (!isValidObjectKey(event.id, mediaKind, photoId, objectKey)) {
         return reply.status(400).send({ error: 'Object key does not match event or media kind' });
@@ -287,35 +402,116 @@ export async function registerPhotoRoutes(
     }
   );
 
-  // Real-time Server-Sent Events (SSE) stream for live wedding wall & guest feeds
-  app.get<{ Params: { slug: string } }>('/api/events/:slug/stream', async (request, reply) => {
-    const event = await store.getEventBySlug(request.params.slug);
-    if (!event) {
-      return reply.status(404).send({ error: 'Wedding event not found' });
+  // Host moderation: delete a guest photo/video scoped strictly to the host's event
+  app.delete<{ Params: { slug: string; photoId: string } }>(
+    '/api/events/:slug/photos/:photoId',
+    { preHandler: [requireHostAuth] },
+    async (request, reply) => {
+      const event = request.hostEvent!;
+      const deleted = await store.deletePhoto(event.id, request.params.photoId);
+      if (!deleted) {
+        return reply.status(404).send({ error: 'Photo not found' });
+      }
+
+      const eventPrefix = `events/${event.id}/`;
+      const keysToRemove = [deleted.photo.objectKey, deleted.posterKey].filter(
+        (key): key is string =>
+          Boolean(key) && !key!.startsWith('demo/') && key!.startsWith(eventPrefix)
+      );
+
+      for (const key of keysToRemove) {
+        try {
+          await storage.deleteObject(key);
+        } catch (err) {
+          request.log.warn({ err, key, eventId: event.id }, 'Best-effort storage delete failed');
+        }
+      }
+
+      await hub.publish(event.id, {
+        type: 'photo.deleted',
+        photoId: deleted.photo.id,
+      });
+
+      return reply.status(200).send({ deleted: true, photoId: deleted.photo.id });
     }
+  );
 
-    reply.raw.writeHead(200, {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-      'Access-Control-Allow-Origin': config.corsOrigin,
-    });
+  // Real-time Server-Sent Events (SSE) stream for live wedding wall & guest feeds
+  app.get<{ Params: { slug: string } }>(
+    '/api/events/:slug/stream',
+    {
+      config: {
+        rateLimit: {
+          max: 30,
+          timeWindow: '1 minute',
+        },
+      },
+    },
+    async (request, reply) => {
+      const clientIp = request.ip;
+      const activeForIp = sseStreamsByIp.get(clientIp) ?? 0;
+      if (activeForIp >= MAX_SSE_STREAMS_PER_IP) {
+        return reply.status(429).send({ error: 'Too many active live stream connections' });
+      }
 
-    reply.raw.write(`event: connected\ndata: ${JSON.stringify({ eventId: event.id })}\n\n`);
+      const event = await store.getEventBySlug(request.params.slug);
+      if (!event) {
+        return reply.status(404).send({ error: 'Wedding event not found' });
+      }
 
-    const unsubscribe = hub.subscribe(event.id, (payload) => {
-      reply.raw.write(`event: ${payload.type}\ndata: ${JSON.stringify(payload)}\n\n`);
-    });
+      sseStreamsByIp.set(clientIp, activeForIp + 1);
 
-    const heartbeat = setInterval(() => {
-      reply.raw.write(': keepalive\n\n');
-    }, 25_000);
+      const allowedOrigin = resolveSseAllowedOrigin(request.headers.origin);
+      const sseHeaders: Record<string, string> = {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        Vary: 'Origin',
+      };
+      if (allowedOrigin) {
+        sseHeaders['Access-Control-Allow-Origin'] = allowedOrigin;
+      }
 
-    request.raw.on('close', () => {
-      clearInterval(heartbeat);
-      unsubscribe();
-    });
+      reply.raw.writeHead(200, sseHeaders);
 
-    return reply;
-  });
+      reply.raw.write(`event: connected\ndata: ${JSON.stringify({ eventId: event.id })}\n\n`);
+
+      const unsubscribe = hub.subscribe(event.id, (payload) => {
+        if (!reply.raw.writableEnded && !reply.raw.destroyed) {
+          reply.raw.write(`event: ${payload.type}\ndata: ${JSON.stringify(payload)}\n\n`);
+        }
+      });
+
+      const heartbeat = setInterval(() => {
+        if (!reply.raw.writableEnded && !reply.raw.destroyed) {
+          reply.raw.write(': keepalive\n\n');
+        }
+      }, 25_000);
+      heartbeat.unref?.();
+
+      let closed = false;
+      const cleanup = () => {
+        if (closed) return;
+        closed = true;
+        clearInterval(heartbeat);
+        unsubscribe();
+        activeSseClients.delete(cleanup);
+        const remaining = (sseStreamsByIp.get(clientIp) ?? 1) - 1;
+        if (remaining <= 0) {
+          sseStreamsByIp.delete(clientIp);
+        } else {
+          sseStreamsByIp.set(clientIp, remaining);
+        }
+        if (!reply.raw.writableEnded && !reply.raw.destroyed) {
+          reply.raw.end();
+        }
+      };
+
+      activeSseClients.add(cleanup);
+      request.raw.on('close', cleanup);
+      reply.raw.on('error', cleanup);
+
+      return reply;
+    }
+  );
 }

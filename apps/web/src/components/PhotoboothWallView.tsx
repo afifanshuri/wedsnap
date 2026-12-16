@@ -7,8 +7,9 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
-import { Camera, ChevronLeft, ChevronRight, Grid2x2, Heart } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, Grid2x2, MoveHorizontal } from 'lucide-react';
 import type { WeddingPhoto } from '@wedsnap/shared';
+import { LogoLoader } from '@/components/LogoLoader';
 
 interface PhotoboothWallViewProps {
   coupleNames: string;
@@ -18,7 +19,6 @@ interface PhotoboothWallViewProps {
   loadingMore: boolean;
   onLoadMore: () => void;
   onSelectStrip: (index: number) => void;
-  onLike: (photoId: string) => void;
   onOpenBooth: () => void;
 }
 
@@ -46,7 +46,7 @@ function PinOrnament({ variant }: { variant: (typeof PIN_STYLES)[number]['pin'] 
     return (
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute -top-2.5 left-1/2 z-10 h-4 w-12 -translate-x-1/2 -rotate-6 rounded-[2px] border border-[#dfd3c3]/80 bg-[var(--booth-tape)] shadow-2xs backdrop-blur-[1px]"
+        className="pointer-events-none absolute -top-1.5 left-1/2 z-10 h-2.5 w-8 -translate-x-1/2 -rotate-6 rounded-[2px] border border-[#dfd3c3]/80 bg-[var(--booth-tape)] shadow-2xs backdrop-blur-[1px] sm:-top-2.5 sm:h-4 sm:w-12"
       />
     );
   }
@@ -54,7 +54,7 @@ function PinOrnament({ variant }: { variant: (typeof PIN_STYLES)[number]['pin'] 
     return (
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute -top-2.5 left-1/2 z-10 h-3.5 w-14 -translate-x-1/2 rotate-2 rounded-[2px] border border-[#dfd3c3]/80 bg-[var(--booth-tape)] shadow-2xs backdrop-blur-[1px]"
+        className="pointer-events-none absolute -top-1.5 left-1/2 z-10 h-2.5 w-9 -translate-x-1/2 rotate-2 rounded-[2px] border border-[#dfd3c3]/80 bg-[var(--booth-tape)] shadow-2xs backdrop-blur-[1px] sm:-top-2.5 sm:h-3.5 sm:w-14"
       />
     );
   }
@@ -62,14 +62,14 @@ function PinOrnament({ variant }: { variant: (typeof PIN_STYLES)[number]['pin'] 
     return (
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute -top-2 left-1/2 z-10 h-4 w-4 -translate-x-1/2 rounded-full border border-[#8e4730] bg-[#b86b52] shadow-md after:absolute after:top-0.5 after:left-1 after:h-1.5 after:w-1.5 after:rounded-full after:bg-white/45"
+        className="pointer-events-none absolute -top-1.5 left-1/2 z-10 h-3 w-3 -translate-x-1/2 rounded-full border border-[#8e4730] bg-[#b86b52] shadow-md after:absolute after:top-0.5 after:left-0.5 after:h-1 after:w-1 after:rounded-full after:bg-white/45 sm:-top-2 sm:h-4 sm:w-4 sm:after:left-1 sm:after:h-1.5 sm:after:w-1.5"
       />
     );
   }
   return (
     <span
       aria-hidden="true"
-      className="pointer-events-none absolute -top-2 left-1/2 z-10 h-4 w-4 -translate-x-1/2 rounded-full border border-[#8c6438] bg-[#b88a5a] shadow-md after:absolute after:top-0.5 after:left-1 after:h-1.5 after:w-1.5 after:rounded-full after:bg-white/50"
+      className="pointer-events-none absolute -top-1.5 left-1/2 z-10 h-3 w-3 -translate-x-1/2 rounded-full border border-[#8c6438] bg-[#b88a5a] shadow-md after:absolute after:top-0.5 after:left-0.5 after:h-1 after:w-1 after:rounded-full after:bg-white/50 sm:-top-2 sm:h-4 sm:w-4 sm:after:left-1 sm:after:h-1.5 sm:after:w-1.5"
     />
   );
 }
@@ -82,7 +82,6 @@ export function PhotoboothWallView({
   loadingMore,
   onLoadMore,
   onSelectStrip,
-  onLike,
   onOpenBooth,
 }: PhotoboothWallViewProps) {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -91,14 +90,26 @@ export function PhotoboothWallView({
   const rafIdRef = useRef<number | null>(null);
   const lastScrollLeftRef = useRef(0);
   const smoothedVelRef = useRef(0);
-  const [canPrev, setCanPrev] = useState(false);
-  const [canNext, setCanNext] = useState(false);
+  const [canScrollPrev, setCanScrollPrev] = useState(false);
+  const [canScrollNext, setCanScrollNext] = useState(false);
 
-  const syncScrollControls = useCallback(() => {
-    const el = trackRef.current;
-    if (!el) return;
-    setCanPrev(el.scrollLeft > 4);
-    setCanNext(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  const updateScrollButtons = useCallback(() => {
+    const track = trackRef.current;
+    if (!track) {
+      setCanScrollPrev(false);
+      setCanScrollNext(false);
+      return;
+    }
+    const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+    setCanScrollPrev(track.scrollLeft > 2);
+    setCanScrollNext(track.scrollLeft < maxScroll - 2);
+  }, []);
+
+  const scrollTrackBy = useCallback((direction: -1 | 1) => {
+    trackRef.current?.scrollBy({
+      left: direction * 340,
+      behavior: 'smooth',
+    });
   }, []);
 
   const startPendulumLoop = useCallback(() => {
@@ -191,9 +202,9 @@ export function PhotoboothWallView({
   }, []);
 
   const handleTrackScroll = useCallback(() => {
-    syncScrollControls();
     startPendulumLoop();
-  }, [syncScrollControls, startPendulumLoop]);
+    updateScrollButtons();
+  }, [startPendulumLoop, updateScrollButtons]);
 
   useEffect(() => {
     stripElsRef.current.length = strips.length;
@@ -201,10 +212,15 @@ export function PhotoboothWallView({
     if (trackRef.current) {
       lastScrollLeftRef.current = trackRef.current.scrollLeft;
     }
-    syncScrollControls();
-    window.addEventListener('resize', syncScrollControls);
-    return () => window.removeEventListener('resize', syncScrollControls);
-  }, [strips.length, nextCursor, syncScrollControls]);
+    updateScrollButtons();
+  }, [strips.length, nextCursor, updateScrollButtons]);
+
+  useEffect(() => {
+    window.addEventListener('resize', updateScrollButtons);
+    return () => {
+      window.removeEventListener('resize', updateScrollButtons);
+    };
+  }, [updateScrollButtons]);
 
   useEffect(() => {
     return () => {
@@ -222,27 +238,14 @@ export function PhotoboothWallView({
     }
   }, [justPinnedId]);
 
-  function scrollByDirection(direction: -1 | 1) {
-    const el = trackRef.current;
-    if (!el) return;
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const step = Math.max(240, Math.round(el.clientWidth * 0.72));
-    el.scrollBy({
-      left: direction * step,
-      behavior: prefersReduced ? 'auto' : 'smooth',
-    });
-  }
-
   return (
     <section
       aria-label="Live Photobooth Wall"
       className="booth-pinboard-surface rounded-3xl border-[6px] border-[#dfd3c3] p-4 shadow-inner sm:p-6 lg:p-8"
     >
       {/* Wall Header */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
+      <div className="mb-5 flex items-stretch justify-between gap-3">
+        <div className="min-w-0">
           <p className="text-[11px] font-semibold tracking-[0.2em] text-[#9c563f] uppercase">
             Live Pinboard
           </p>
@@ -251,24 +254,24 @@ export function PhotoboothWallView({
           </h2>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {strips.length > 0 && (
-            <div className="flex items-center gap-1.5">
+            <div className="hidden items-center gap-1.5 sm:inline-flex">
               <button
                 type="button"
-                onClick={() => scrollByDirection(-1)}
-                disabled={!canPrev}
-                aria-label="Previous photobooth strips"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#d6c8b6] bg-[#fffdf9] text-[#1f1c1a] shadow-xs transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:opacity-35"
+                onClick={() => scrollTrackBy(-1)}
+                disabled={!canScrollPrev}
+                aria-label="Scroll photobooth strips left"
+                className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-[#d6c8b6] bg-[#fffdf9] text-[#1f1c1a] shadow-xs transition hover:bg-[#f5efe6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:pointer-events-none disabled:opacity-40"
               >
                 <ChevronLeft className="h-5 w-5" aria-hidden="true" />
               </button>
               <button
                 type="button"
-                onClick={() => scrollByDirection(1)}
-                disabled={!canNext}
-                aria-label="Next photobooth strips"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#d6c8b6] bg-[#fffdf9] text-[#1f1c1a] shadow-xs transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:opacity-35"
+                onClick={() => scrollTrackBy(1)}
+                disabled={!canScrollNext}
+                aria-label="Scroll photobooth strips right"
+                className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-[#d6c8b6] bg-[#fffdf9] text-[#1f1c1a] shadow-xs transition hover:bg-[#f5efe6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:pointer-events-none disabled:opacity-40"
               >
                 <ChevronRight className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -278,10 +281,11 @@ export function PhotoboothWallView({
           <button
             type="button"
             onClick={onOpenBooth}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#b86b52] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#9e533b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]"
+            className="inline-flex min-h-[48px] shrink-0 self-stretch items-center justify-center gap-1.5 rounded-2xl bg-[#b86b52] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-white shadow-sm transition hover:bg-[#9e533b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] sm:gap-2 sm:px-5 sm:text-sm"
           >
             <Camera className="h-4 w-4 shrink-0" aria-hidden="true" />
-            Take 4-Cut Strip
+            <span className="sm:hidden">4-Cut Strip</span>
+            <span className="hidden sm:inline">Take 4-Cut Strip</span>
           </button>
         </div>
       </div>
@@ -311,14 +315,14 @@ export function PhotoboothWallView({
           </div>
         </div>
       ) : (
-        <div className="relative">
+        <>
           <div
             ref={trackRef}
             onScroll={handleTrackScroll}
             role="region"
             aria-label="Swipeable 4-cut photobooth strips"
             tabIndex={0}
-            className="booth-carousel-track no-scrollbar flex snap-x snap-proximity items-start gap-5 overflow-x-auto px-1 pt-4 pb-6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] sm:gap-6"
+            className="booth-carousel-track no-scrollbar -mx-4 flex snap-x snap-proximity items-start gap-3.5 overflow-x-auto px-4 pt-3 pb-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] sm:-mx-2 sm:gap-4 sm:px-2 sm:pt-4 sm:pb-6 lg:gap-6"
           >
             {strips.map((strip, index) => {
               const styleMeta = PIN_STYLES[index % PIN_STYLES.length];
@@ -332,7 +336,7 @@ export function PhotoboothWallView({
                   }}
                   style={{ '--strip-tilt': styleMeta.tilt } as CSSProperties}
                   className={[
-                    'booth-strip-card relative flex w-[196px] shrink-0 snap-start flex-col rounded-sm border border-[#e3d8ca] bg-[#fffdf9] p-2 shadow-md sm:w-[220px] lg:w-[236px]',
+                    'booth-strip-card relative flex w-[116px] shrink-0 snap-start flex-col min-[400px]:w-[122px] sm:w-[152px] lg:w-[210px]',
                     isJustPinned ? 'booth-pin-settle' : '',
                   ].join(' ')}
                 >
@@ -342,43 +346,27 @@ export function PhotoboothWallView({
                     type="button"
                     onClick={() => onSelectStrip(index)}
                     aria-label={`View 4-cut photo strip by ${strip.guestName}`}
-                    className="group block w-full overflow-hidden rounded-[2px] bg-[#f5efe6] text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]"
+                    className="group block w-full overflow-hidden rounded-[3px] text-left shadow-[0_10px_24px_-8px_rgba(31,28,26,0.32)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]"
                   >
                     <img
                       src={strip.url}
                       alt={strip.caption || `4-cut photobooth strip by ${strip.guestName}`}
-                      loading={index < 4 ? 'eager' : 'lazy'}
-                      className="h-auto w-full object-cover"
+                      fetchPriority={index === 0 ? 'high' : undefined}
+                      loading={index < 3 ? 'eager' : 'lazy'}
+                      decoding="async"
+                      className="block h-auto w-full object-cover"
                     />
                   </button>
 
-                  <div className="mt-2 flex items-center justify-between gap-1 px-0.5">
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-[#1f1c1a]">
-                        {strip.guestName}
+                  <div className="mt-2.5 px-0.5 text-center">
+                    <p className="truncate text-[11px] font-medium tracking-[0.02em] text-[#4a433d] sm:text-xs">
+                      {strip.guestName}
+                    </p>
+                    {strip.caption && (
+                      <p className="hidden truncate text-[11px] text-[#665e57] sm:block">
+                        {strip.caption}
                       </p>
-                      {strip.caption && (
-                        <p className="truncate text-[11px] text-[#665e57]">{strip.caption}</p>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onLike(strip.id);
-                      }}
-                      aria-label={`Like photo strip by ${strip.guestName} (${strip.likes} likes)`}
-                      className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-full text-xs font-medium text-[#665e57] transition hover:bg-[#f5efe6] hover:text-[#b86b52] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]"
-                    >
-                      <Heart
-                        className={`h-4 w-4 ${
-                          strip.likes > 0 ? 'fill-[#b86b52] text-[#b86b52]' : ''
-                        }`}
-                        aria-hidden="true"
-                      />
-                      {strip.likes > 0 && <span className="tabular-nums">{strip.likes}</span>}
-                    </button>
+                    )}
                   </div>
                 </article>
               );
@@ -393,14 +381,26 @@ export function PhotoboothWallView({
                   type="button"
                   onClick={onLoadMore}
                   disabled={loadingMore}
-                  className="mt-3 inline-flex min-h-[44px] items-center justify-center rounded-full border border-[#d6c8b6] bg-white px-5 py-2 text-xs font-semibold text-[#1f1c1a] shadow-xs transition hover:bg-[#faf8f5] disabled:opacity-60"
+                  className="mt-3 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-[#d6c8b6] bg-white px-5 py-2 text-xs font-semibold text-[#1f1c1a] shadow-xs transition hover:bg-[#faf8f5] disabled:opacity-60"
                 >
+                  {loadingMore && <LogoLoader size={18} label="Loading more strips…" />}
                   {loadingMore ? 'Loading…' : 'Load More'}
                 </button>
               </div>
             )}
-          </div>
         </div>
+        {(canScrollNext || canScrollPrev) && (
+          <div className="pointer-events-none mt-1 flex items-center justify-center sm:hidden">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d6c8b6]/80 bg-[#fffdf9]/85 px-3 py-1 text-[11px] font-medium text-[#665e57] shadow-xs">
+              <MoveHorizontal
+                className="h-3.5 w-3.5 animate-pulse motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+              <span>Swipe to browse strips</span>
+            </span>
+          </div>
+        )}
+      </>
       )}
     </section>
   );

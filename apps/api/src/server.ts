@@ -6,9 +6,18 @@ import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import { Redis } from 'ioredis';
+import {
+  createOptionalAuth,
+  createRequireAdminAuth,
+  createRequireAuth,
+  createRequireHostAuth,
+} from './auth/hostAuth.js';
 import { config, validateConfig } from './config.js';
 import { createStore } from './db/store.js';
 import { RealtimeHub } from './realtime/hub.js';
+import { registerAdminRoutes } from './routes/admin.js';
+import { registerAuthRoutes } from './routes/auth.js';
+import { registerCheckoutRoutes } from './routes/checkout.js';
 import { registerEventRoutes } from './routes/events.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerPhotoRoutes } from './routes/photos.js';
@@ -18,6 +27,7 @@ async function buildServer() {
   const app = Fastify({
     logger: {
       level: process.env.LOG_LEVEL ?? 'info',
+      redact: ['req.headers.authorization', 'req.headers.cookie'],
     },
     trustProxy: true,
   });
@@ -50,14 +60,9 @@ async function buildServer() {
   });
 
   await app.register(cors, {
-    origin:
-      config.corsOrigin === '*'
-        ? true
-        : config.corsOrigin
-            .split(',')
-            .map((origin) => origin.trim())
-            .filter(Boolean),
+    origin: config.corsOrigins.includes('*') ? true : [...config.corsOrigins],
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
   });
 
   await app.register(compress, { global: true });
@@ -82,9 +87,42 @@ async function buildServer() {
   const storage = createObjectStorage();
   const hub = new RealtimeHub(redis, redisSub);
 
+  const requireAuth = createRequireAuth();
+  const optionalAuth = createOptionalAuth();
+  const requireHostAuth = createRequireHostAuth(store);
+  const requireAdminAuth = createRequireAdminAuth();
+
   await registerHealthRoutes(app, store, redis);
-  await registerEventRoutes(app, store, storage, hub, redis);
-  await registerPhotoRoutes(app, store, storage, hub, redis);
+  await registerAuthRoutes(app, store, requireAuth);
+  await registerEventRoutes(app, store, storage, hub, redis, {
+    requireAuth,
+    optionalAuth,
+    requireHostAuth,
+  });
+  await registerPhotoRoutes(app, store, storage, hub, redis, requireHostAuth);
+  await registerCheckoutRoutes(app, store, hub, redis, requireHostAuth);
+  await registerAdminRoutes(app, store, storage, hub, redis, requireAdminAuth);
+
+  app.setErrorHandler((err, request, reply) => {
+    const statusCode =
+      typeof (err as { statusCode?: unknown }).statusCode === 'number' &&
+      (err as { statusCode: number }).statusCode >= 400
+        ? (err as { statusCode: number }).statusCode
+        : 500;
+
+    if (statusCode >= 500) {
+      request.log.error({ err }, 'Unhandled server error');
+      const message = config.isProduction
+        ? 'Internal server error'
+        : err instanceof Error
+          ? err.message
+          : 'Internal server error';
+      return reply.status(statusCode).send({ error: message });
+    }
+
+    const message = err instanceof Error ? err.message : 'Request error';
+    return reply.status(statusCode).send({ error: message });
+  });
 
   app.addHook('onClose', async () => {
     await store.close();

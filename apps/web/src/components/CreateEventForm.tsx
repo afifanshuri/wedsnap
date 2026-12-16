@@ -3,9 +3,15 @@
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Sparkles, ArrowRight } from 'lucide-react';
+import type { WeddingEvent } from '@wedsnap/shared';
 import { createEvent } from '@/lib/api';
 
-export function CreateEventForm() {
+interface CreateEventFormProps {
+  onCreated?: (event: WeddingEvent) => void;
+  embedded?: boolean;
+}
+
+export function CreateEventForm({ onCreated, embedded = false }: CreateEventFormProps) {
   const router = useRouter();
   const [coupleNames, setCoupleNames] = useState('');
   const [title, setTitle] = useState('');
@@ -30,7 +36,11 @@ export function CreateEventForm() {
           welcomeMessage.trim() ||
           'Capture and share your favorite candid moments from our celebration!',
       });
-      router.push(`/e/${created.slug}`);
+      if (onCreated) {
+        onCreated(created);
+      } else {
+        router.push(`/e/${created.slug}`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create wedding gallery');
       setSubmitting(false);
@@ -40,12 +50,18 @@ export function CreateEventForm() {
   return (
     <form
       onSubmit={onSubmit}
-      className="rounded-3xl border border-[#e9e2d8] bg-white p-6 shadow-sm sm:p-8"
+      className={
+        embedded
+          ? 'space-y-4'
+          : 'rounded-3xl border border-[#e9e2d8] bg-white p-6 shadow-sm sm:p-8'
+      }
     >
-      <div className="mb-6 flex items-center gap-2 text-xs font-medium tracking-widest text-[#b86b52] uppercase">
-        <Sparkles className="h-4 w-4" aria-hidden="true" />
-        Create your live wedding gallery
-      </div>
+      {!embedded && (
+        <div className="mb-6 flex items-center gap-2 text-xs font-medium tracking-widest text-[#b86b52] uppercase">
+          <Sparkles className="h-4 w-4" aria-hidden="true" />
+          Create your live wedding gallery
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">

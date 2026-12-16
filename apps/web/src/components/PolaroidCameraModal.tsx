@@ -12,6 +12,7 @@ import {
 } from 'react';
 import {
   Camera,
+  Download,
   ImagePlus,
   RefreshCw,
   RotateCcw,
@@ -180,7 +181,7 @@ export function PolaroidCameraModal({
   const [timerSeconds, setTimerSeconds] = useState<SelfTimerSeconds>(0);
   const [countdownValue, setCountdownValue] = useState<number | null>(null);
   const [poseIndex, setPoseIndex] = useState(0);
-  const [poseCoachOpen, setPoseCoachOpen] = useState(true);
+  const [poseCoachOpen, setPoseCoachOpen] = useState(false);
 
   const [capturedFile, setCapturedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -638,9 +639,9 @@ export function PolaroidCameraModal({
         }
       }}
       {...({ closedby: isUploading ? 'none' : 'any' } as Record<string, string>)}
-      className="polaroid-dialog w-full rounded-[28px]"
+      className="polaroid-dialog m-0 h-[100dvh] w-screen max-w-none rounded-none sm:m-auto sm:h-auto sm:w-full sm:max-w-lg sm:rounded-[28px]"
     >
-      <div className="pb-[env(safe-area-inset-bottom)]">
+      <div className="h-full sm:h-auto sm:pb-[env(safe-area-inset-bottom)]">
         {/* Polite live region for screen reader state announcements */}
         <p className="sr-only" aria-live="polite" aria-atomic="true">
           {statusMessage}
@@ -659,9 +660,9 @@ export function PolaroidCameraModal({
 
         {/* Warm Analog Studio Camera (Viewfinder, Countdown & Capturing states) */}
         {isCameraView && (
-          <div className="studio-cardstock overflow-hidden rounded-[28px] border border-[#e9e2d8] p-4 shadow-2xl sm:p-6">
+          <div className="studio-cardstock flex h-full flex-col justify-between overflow-hidden rounded-none border-0 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-2xl sm:block sm:h-auto sm:rounded-[28px] sm:border sm:border-[#e9e2d8] sm:p-6">
             {/* Airy cream studio header */}
-            <div className="mb-3.5 flex items-center justify-between gap-2">
+            <div className="mb-2 flex shrink-0 items-center justify-between gap-2 sm:mb-3.5">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e9e2d8] bg-white/80 px-2.5 py-1 text-xs font-medium text-[#665e57]">
                 <span
                   aria-hidden="true"
@@ -689,8 +690,8 @@ export function PolaroidCameraModal({
               </button>
             </div>
 
-            {/* Dominant white-sleeved 4:3 viewfinder */}
-            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border-4 border-white bg-[#24201d] shadow-xl ring-1 ring-[#e9e2d8]/80">
+            {/* Dominant white-sleeved viewfinder (fills mobile viewport, 4:3 on sm+) */}
+            <div className="relative my-1.5 min-h-0 w-full flex-1 overflow-hidden rounded-2xl border-4 border-white bg-[#24201d] shadow-xl ring-1 ring-[#e9e2d8]/80 sm:my-0 sm:aspect-[4/3] sm:flex-none">
               <video
                 ref={videoRef}
                 autoPlay
@@ -721,34 +722,33 @@ export function PolaroidCameraModal({
                   onClick={handleCycleTimer}
                   disabled={phase !== 'viewfinder'}
                   aria-label={timerAriaLabel}
-                  className="absolute top-2.5 left-2.5 z-20 inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-white/15 bg-[#1f1c1a]/65 px-3.5 text-xs font-semibold tracking-wide text-[#faf8f5] backdrop-blur-md transition hover:bg-[#1f1c1a]/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-50"
+                  className="absolute top-2.5 left-2.5 z-20 inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-white/15 bg-black/65 px-3.5 text-xs font-semibold tracking-wide text-white backdrop-blur-md transition hover:bg-black/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-85"
                 >
                   <Timer
                     className={`h-[15px] w-[15px] ${
-                      timerSeconds > 0 ? 'text-[#e39a82]' : 'text-[#faf8f5]'
+                      timerSeconds > 0 ? 'text-[#e39a82]' : 'text-white'
                     }`}
                     aria-hidden="true"
                   />
-                  <span>{timerSeconds === 0 ? 'Off' : `${timerSeconds}s`}</span>
+                  <span className="text-white">{timerSeconds === 0 ? 'Off' : `${timerSeconds}s`}</span>
                 </button>
               )}
 
-              {/* Floating top-right Wedding Pose Coach card (or discreet restore chip) */}
+              {/* Top-right collapsible Pose Idea chip (collapsed by default; expands to non-blocking bottom strip) */}
               {phase !== 'capturing' &&
                 (poseCoachOpen ? (
                   <div
-                    className={`absolute top-2.5 right-2.5 z-20 max-w-[196px] rounded-2xl border border-[#e9e2d8] bg-[#faf8f5]/95 px-3 py-2.5 text-[#1f1c1a] shadow-lg backdrop-blur-md transition-opacity duration-150 sm:max-w-[232px] ${
+                    className={`absolute right-2.5 bottom-2.5 left-2.5 z-20 flex h-11 items-center justify-between gap-1.5 rounded-full border border-[#e9e2d8] bg-[#faf8f5]/95 pr-1 pl-3 text-[#1f1c1a] shadow-lg backdrop-blur-md transition-opacity duration-150 ${
                       isCountingDown ? 'pointer-events-none opacity-0' : 'opacity-100'
                     }`}
                   >
-                    <p className="inline-flex items-center gap-1 text-[10px] font-semibold tracking-[0.14em] text-[#9c563f] uppercase">
-                      <Sparkles className="h-3 w-3 text-[#b86b52]" aria-hidden="true" />
-                      Pose Idea
-                    </p>
-                    <p className="font-serif-display mt-0.5 text-xs leading-snug italic text-[#1f1c1a] sm:text-sm">
-                      “{currentPosePrompt}”
-                    </p>
-                    <div className="-mr-1.5 -mb-1.5 mt-0.5 flex items-center justify-end gap-0.5">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#b86b52]" aria-hidden="true" />
+                      <p className="font-serif-display truncate text-xs italic text-[#1f1c1a] sm:text-sm">
+                        “{currentPosePrompt}”
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center">
                       <button
                         type="button"
                         onClick={handleShufflePose}
@@ -772,11 +772,12 @@ export function PolaroidCameraModal({
                     type="button"
                     onClick={() => setPoseCoachOpen(true)}
                     aria-label="Show wedding pose coach"
-                    className={`absolute top-2.5 right-2.5 z-20 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#e9e2d8] bg-[#faf8f5]/85 text-[#b86b52] shadow-md backdrop-blur-md transition hover:bg-[#faf8f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] ${
+                    className={`absolute top-2.5 right-2.5 z-20 inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-white/15 bg-[#1f1c1a]/65 px-3.5 text-xs font-semibold tracking-wide text-[#faf8f5] shadow-md backdrop-blur-md transition hover:bg-[#1f1c1a]/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
                       isCountingDown ? 'pointer-events-none opacity-0' : 'opacity-100'
                     }`}
                   >
-                    <Sparkles className="h-4 w-4" aria-hidden="true" />
+                    <Sparkles className="h-3.5 w-3.5 text-[#e39a82]" aria-hidden="true" />
+                    <span>Pose Idea</span>
                   </button>
                 ))}
 
@@ -828,7 +829,7 @@ export function PolaroidCameraModal({
             )}
 
             {/* Symmetrical tactile shutter cluster (48px Upload | 72px Shutter | 48px Flip) */}
-            <div className="mt-5 flex items-start justify-center gap-6 sm:gap-9">
+            <div className="mt-2.5 flex shrink-0 items-start justify-center gap-6 sm:mt-5 sm:gap-9">
               <div className="flex flex-col items-center">
                 <button
                   type="button"
@@ -876,7 +877,7 @@ export function PolaroidCameraModal({
             {/* Recessed print ejection slot lip */}
             <div
               aria-hidden="true"
-              className="mx-auto mt-5 h-[10px] w-[84%] rounded-full border-b border-white/70 bg-[var(--studio-slot)] shadow-inner"
+              className="mx-auto mt-3 hidden h-[10px] w-[84%] rounded-full border-b border-white/70 bg-[var(--studio-slot)] shadow-inner sm:mt-5 sm:block"
             />
           </div>
         )}
@@ -1003,21 +1004,35 @@ export function PolaroidCameraModal({
                   </p>
                 )}
 
-                <div className="mt-4 flex items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={handleRetake}
-                    disabled={isUploading}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-[#dfd5c8] bg-white px-5 py-2.5 text-sm font-medium text-[#1f1c1a] transition hover:bg-[#faf8f5] disabled:opacity-50"
-                  >
-                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                    Retake
-                  </button>
+                <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                  <div className="order-2 grid grid-cols-2 gap-2.5 sm:order-1 sm:flex sm:items-center">
+                    <button
+                      type="button"
+                      onClick={handleRetake}
+                      disabled={isUploading}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-[#dfd5c8] bg-white px-5 py-2.5 text-sm font-medium text-[#1f1c1a] transition hover:bg-[#faf8f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:opacity-50"
+                    >
+                      <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                      Retake
+                    </button>
+
+                    {previewUrl && (
+                      <a
+                        href={previewUrl}
+                        download={capturedFile?.name || 'wedsnap-polaroid.jpg'}
+                        aria-label="Save Polaroid photo to device"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-[#dfd5c8] bg-white px-5 py-2.5 text-sm font-medium text-[#1f1c1a] transition hover:bg-[#faf8f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]"
+                      >
+                        <Download className="h-4 w-4" aria-hidden="true" />
+                        Save
+                      </a>
+                    )}
+                  </div>
 
                   <button
                     type="submit"
                     disabled={isUploading}
-                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-full bg-[#b86b52] px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-[#9e533b] disabled:opacity-60"
+                    className="order-1 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#b86b52] px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-[#9e533b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:opacity-60 sm:order-2 sm:flex-1"
                   >
                     {isUploading ? (
                       <>

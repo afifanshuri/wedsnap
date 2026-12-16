@@ -12,14 +12,13 @@ import {
 import {
   ChevronLeft,
   ChevronRight,
-  Download,
-  Heart,
   Play,
   Video,
   X,
 } from 'lucide-react';
 import type { WeddingPhoto } from '@wedsnap/shared';
 import { useDialogLightDismissFallback } from '@/lib/dialog';
+import { LogoLoader } from '@/components/LogoLoader';
 
 interface VhsTapeRackViewProps {
   coupleNames: string;
@@ -28,7 +27,6 @@ interface VhsTapeRackViewProps {
   nextCursor: string | null;
   loadingMore: boolean;
   onLoadMore: () => void;
-  onLike: (photoId: string) => void;
   onOpenRecorder: () => void;
 }
 
@@ -290,20 +288,6 @@ export function RetroCassetteTape({
   );
 }
 
-function ShelfPlinth({ compact = false }: { compact?: boolean }) {
-  return (
-    <div
-      aria-hidden="true"
-      className={`pointer-events-none relative mx-auto flex flex-col items-center ${
-        compact ? 'w-[min(92%,420px)]' : 'w-[min(92%,560px)]'
-      }`}
-    >
-      <div className="cassette-shelf-shadow h-3.5 w-[78%] rounded-full" />
-      <div className="cassette-shelf-bar -mt-1.5 h-3 w-full rounded-full" />
-    </div>
-  );
-}
-
 export function VhsTapeRackView({
   coupleNames,
   tapes,
@@ -311,7 +295,6 @@ export function VhsTapeRackView({
   nextCursor,
   loadingMore,
   onLoadMore,
-  onLike,
   onOpenRecorder,
 }: VhsTapeRackViewProps) {
   const playerDialogRef = useRef<HTMLDialogElement>(null);
@@ -695,9 +678,9 @@ export function VhsTapeRackView({
       </div>
 
       {/* Carousel Header */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 sm:mb-6">
-        <div>
-          <p className="text-[11px] font-semibold tracking-[0.2em] text-[#9c563f] uppercase">
+      <div className="mb-4 flex items-stretch justify-between gap-3 sm:mb-6">
+        <div className="min-w-0">
+          <p className="text-[10px] font-semibold tracking-[0.16em] text-[#9c563f] uppercase sm:text-[11px] sm:tracking-[0.2em]">
             Wedding Video Wishes
           </p>
           <h2 className="font-serif-display text-xl font-semibold text-[#1f1c1a] sm:text-2xl">
@@ -708,7 +691,7 @@ export function VhsTapeRackView({
         <button
           type="button"
           onClick={onOpenRecorder}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#b86b52] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#9e533b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]"
+          className="inline-flex min-h-[48px] shrink-0 self-stretch items-center justify-center gap-1.5 rounded-2xl bg-[#b86b52] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-white shadow-sm transition hover:bg-[#9e533b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] sm:gap-2 sm:px-5 sm:text-sm"
         >
           <Video className="h-4 w-4 shrink-0" aria-hidden="true" />
           Record a Wish
@@ -738,9 +721,6 @@ export function VhsTapeRackView({
                 Record a Wish
               </button>
             </div>
-          </div>
-          <div className="mt-5 w-full">
-            <ShelfPlinth compact />
           </div>
         </div>
       ) : (
@@ -797,31 +777,6 @@ export function VhsTapeRackView({
                   style={{ width: `${viewport.cardWidth}px` }}
                   className="album-reduced-fade relative z-30 mb-4"
                 >
-                  <button
-                    type="button"
-                    data-carousel-control="true"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onLike(frontTape.id);
-                    }}
-                    aria-label={`Like "${frontTitle}" by ${frontTape.guestName} (${frontTape.likes} likes)`}
-                    className="absolute -top-3.5 -right-3 z-30 inline-flex min-h-[44px] min-w-[44px] cursor-pointer touch-manipulation items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]"
-                  >
-                    <span className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-[#24180e]/85 px-2.5 py-1 text-[11px] font-semibold text-[#faf6ee] shadow-sm transition hover:bg-[#24180e]">
-                      <Heart
-                        className={`h-3.5 w-3.5 ${
-                          frontTape.likes > 0
-                            ? 'fill-[#e39a82] text-[#e39a82]'
-                            : 'text-[#e9dfd3]'
-                        }`}
-                        aria-hidden="true"
-                      />
-                      {frontTape.likes > 0 && (
-                        <span className="tabular-nums">{frontTape.likes}</span>
-                      )}
-                    </span>
-                  </button>
-
                   <button
                     type="button"
                     onClick={() => handleSelectTape(safeFrontIndex)}
@@ -889,35 +844,6 @@ export function VhsTapeRackView({
                           isReceded ? 'pointer-events-none' : 'pointer-events-auto',
                         ].join(' ')}
                       >
-                        {/* Isolated >= 44x44px Like Button (active center cassette only) */}
-                        {isCenter && (
-                          <button
-                            type="button"
-                            data-carousel-control="true"
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onLike(tape.id);
-                            }}
-                            aria-label={`Like "${wishTitle}" by ${tape.guestName} (${tape.likes} likes)`}
-                            className="absolute -top-3.5 -right-3 z-30 inline-flex min-h-[44px] min-w-[44px] cursor-pointer touch-manipulation items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]"
-                          >
-                            <span className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-[#24180e]/85 px-2.5 py-1 text-[11px] font-semibold text-[#faf6ee] shadow-sm backdrop-blur-xs transition hover:bg-[#24180e]">
-                              <Heart
-                                className={`h-3.5 w-3.5 ${
-                                  tape.likes > 0
-                                    ? 'fill-[#e39a82] text-[#e39a82]'
-                                    : 'text-[#e9dfd3]'
-                                }`}
-                                aria-hidden="true"
-                              />
-                              {tape.likes > 0 && (
-                                <span className="tabular-nums">{tape.likes}</span>
-                              )}
-                            </span>
-                          </button>
-                        )}
-
                         <button
                           type="button"
                           tabIndex={isReceded ? -1 : 0}
@@ -974,11 +900,6 @@ export function VhsTapeRackView({
                   })}
                 </div>
               )}
-
-              {/* Subtle Grounded Warm-Oak Shelf Plinth */}
-              <div className="relative z-0 w-full">
-                <ShelfPlinth />
-              </div>
             </div>
 
             {/* Active Front Cassette Metadata & Mobile Control Strip */}
@@ -1043,8 +964,11 @@ export function VhsTapeRackView({
                 type="button"
                 onClick={onLoadMore}
                 disabled={loadingMore}
-                className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-[#d6c8b6] bg-[#fffdf9] px-7 py-2.5 text-sm font-medium text-[#1f1c1a] shadow-xs transition hover:bg-white disabled:opacity-60"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-[#d6c8b6] bg-[#fffdf9] px-7 py-2.5 text-sm font-medium text-[#1f1c1a] shadow-xs transition hover:bg-white disabled:opacity-60"
               >
+                {loadingMore && (
+                  <LogoLoader size={18} label="Loading more cassettes…" />
+                )}
                 {loadingMore ? 'Loading more cassettes…' : 'Load More Cassettes'}
               </button>
             </div>
@@ -1056,6 +980,14 @@ export function VhsTapeRackView({
       <dialog
         ref={playerDialogRef}
         aria-labelledby={playerTitleId}
+        onCancel={(e) => {
+          if (activeIndex !== null) {
+            e.preventDefault();
+            if (!isEjecting) {
+              handleEjectTape();
+            }
+          }
+        }}
         onClose={handleClosePlayer}
         {...({ closedby: 'any' } as Record<string, string>)}
         className="vcr-dialog w-full rounded-[28px]"
@@ -1082,9 +1014,10 @@ export function VhsTapeRackView({
                   </div>
                   <button
                     type="button"
-                    onClick={() => playerDialogRef.current?.close()}
+                    disabled={isEjecting}
+                    onClick={handleEjectTape}
                     aria-label="Close VCR player"
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-white/10 text-[#faf6ee] transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e39a82]"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-white/10 text-[#faf6ee] transition hover:bg-white/20 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e39a82]"
                   >
                     <X className="h-5 w-5" aria-hidden="true" />
                   </button>
@@ -1269,7 +1202,7 @@ export function VhsTapeRackView({
               </div>
             </div>
 
-            {/* 3. Cream Label Strip + Tape Navigation, Like, Save & Eject */}
+            {/* 3. Cream Label Strip + Tape Navigation & Eject */}
             <div
               className={`mt-3 flex flex-col gap-3 transition-opacity duration-200 ${
                 isCassetteMoving ? 'pointer-events-none opacity-25' : 'opacity-100'
@@ -1287,8 +1220,8 @@ export function VhsTapeRackView({
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-center gap-2 min-[375px]:flex-nowrap min-[375px]:justify-between sm:justify-between">
+                <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
                   <button
                     type="button"
                     disabled={activeIndex <= 0 || isEjecting}
@@ -1309,40 +1242,12 @@ export function VhsTapeRackView({
                   </button>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onLike(activeTape.id)}
-                    aria-label={`Like video wish by ${activeTape.guestName} (${activeTape.likes} likes)`}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-[#d6c8b6] bg-white px-4 text-xs font-semibold text-[#1f1c1a] transition hover:bg-[#faf6ee] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]"
-                  >
-                    <Heart
-                      className={`h-4 w-4 ${
-                        activeTape.likes > 0
-                          ? 'fill-[#b86b52] text-[#b86b52]'
-                          : 'text-[#b86b52]'
-                      }`}
-                      aria-hidden="true"
-                    />
-                    <span className="tabular-nums">{activeTape.likes}</span>
-                  </button>
-
-                  <a
-                    href={activeTape.url}
-                    download
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-[#b86b52] px-4 text-xs font-semibold text-white transition hover:bg-[#9e533b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]"
-                  >
-                    <Download className="h-4 w-4" aria-hidden="true" />
-                    Save
-                  </a>
-
+                <div className="flex flex-wrap items-center justify-center gap-1.5 min-[375px]:flex-nowrap sm:gap-2">
                   <button
                     type="button"
                     disabled={isEjecting}
                     onClick={handleEjectTape}
-                    className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-full border border-[#24201d]/25 bg-[#24201d] px-4 text-xs font-semibold text-[#faf6ee] transition hover:bg-[#3a342f] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]"
+                    className="inline-flex min-h-[44px] cursor-pointer items-center justify-center whitespace-nowrap rounded-full border border-[#24201d]/25 bg-[#24201d] px-2.5 text-xs font-semibold text-[#faf6ee] transition hover:bg-[#3a342f] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] sm:px-4"
                   >
                     Eject
                   </button>

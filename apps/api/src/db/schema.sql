@@ -35,7 +35,12 @@ CREATE TABLE IF NOT EXISTS photos (
 
 -- Idempotent migration for existing databases
 ALTER TABLE events
-  ADD COLUMN IF NOT EXISTS theme_config JSONB NOT NULL DEFAULT '{}'::jsonb;
+  ADD COLUMN IF NOT EXISTS theme_config JSONB NOT NULL DEFAULT '{}'::jsonb,
+  ADD COLUMN IF NOT EXISTS host_user_id TEXT,
+  ADD COLUMN IF NOT EXISTS payment_status VARCHAR(16) NOT NULL DEFAULT 'paid',
+  ADD COLUMN IF NOT EXISTS uploads_locked BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS chip_purchase_id TEXT,
+  ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ;
 
 ALTER TABLE photos
   ADD COLUMN IF NOT EXISTS media_kind VARCHAR(16) NOT NULL DEFAULT 'polaroid',
@@ -51,6 +56,14 @@ BEGIN
     ALTER TABLE events
       ADD CONSTRAINT chk_events_theme_config_object
       CHECK (jsonb_typeof(theme_config) = 'object');
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'chk_events_payment_status'
+  ) THEN
+    ALTER TABLE events
+      ADD CONSTRAINT chk_events_payment_status
+      CHECK (payment_status IN ('draft', 'paid'));
   END IF;
 
   IF NOT EXISTS (
@@ -77,3 +90,25 @@ CREATE INDEX IF NOT EXISTS idx_photos_event_created_id
 -- Composite index for O(1) filtered keyset pagination by media_kind
 CREATE INDEX IF NOT EXISTS idx_photos_event_kind_created_id
   ON photos (event_id, media_kind, created_at DESC, id DESC);
+
+-- Fast host dashboard lookup
+CREATE INDEX IF NOT EXISTS idx_events_host_user_id
+  ON events (host_user_id, created_at DESC)
+  WHERE host_user_id IS NOT NULL;
+
+-- Idempotency guard for CHIP webhook replays
+CREATE UNIQUE INDEX IF NOT EXISTS idx_events_chip_purchase_id
+  ON events (chip_purchase_id)
+  WHERE chip_purchase_id IS NOT NULL;
+
+-- Lightweight host profile directory for platform admin views (cross-driver)
+CREATE TABLE IF NOT EXISTS host_profiles (
+  id TEXT PRIMARY KEY,
+  email VARCHAR(160) NOT NULL,
+  name VARCHAR(120) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_host_profiles_created_at
+  ON host_profiles (created_at DESC);

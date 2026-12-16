@@ -1,14 +1,24 @@
 import type {
+  AdminDeleteEventResponse,
+  AdminEventsResponse,
+  AdminOverviewResponse,
+  AdminUpdateEventInput,
+  AdminUsersResponse,
+  ChipCheckoutResponse,
   CreateEventInput,
+  HostEventSummary,
   MediaKind,
   PaginatedPhotosResponse,
+  PaymentStatus,
   PresignThemeAssetResponse,
   PresignedUploadResponse,
   ThemeAssetSlot,
+  UpdateEventInput,
   UpdateEventThemeInput,
   WeddingEvent,
   WeddingPhoto,
 } from '@wedsnap/shared';
+import { getAuthHeaders } from './auth';
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
@@ -30,10 +40,56 @@ export async function listEvents(): Promise<WeddingEvent[]> {
 export async function createEvent(input: CreateEventInput): Promise<WeddingEvent> {
   const res = await fetch(`${API_BASE_URL}/api/events`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
     body: JSON.stringify(input),
   });
   return handleJson<WeddingEvent>(res);
+}
+
+export async function getHostEvents(): Promise<HostEventSummary[]> {
+  const res = await fetch(`${API_BASE_URL}/api/host/events`, {
+    headers: { ...getAuthHeaders() },
+    cache: 'no-store',
+  });
+  const data = await handleJson<{ items: HostEventSummary[] }>(res);
+  return data.items;
+}
+
+export async function updateEvent(
+  slug: string,
+  input: UpdateEventInput
+): Promise<WeddingEvent> {
+  const res = await fetch(`${API_BASE_URL}/api/events/${encodeURIComponent(slug)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(input),
+  });
+  return handleJson<WeddingEvent>(res);
+}
+
+export async function deletePhoto(
+  slug: string,
+  photoId: string
+): Promise<{ deleted: boolean; photoId: string }> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/events/${encodeURIComponent(slug)}/photos/${encodeURIComponent(photoId)}`,
+    {
+      method: 'DELETE',
+      headers: { ...getAuthHeaders() },
+    }
+  );
+  return handleJson<{ deleted: boolean; photoId: string }>(res);
+}
+
+export async function createChipCheckout(slug: string): Promise<ChipCheckoutResponse> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/events/${encodeURIComponent(slug)}/checkout/chip`,
+    {
+      method: 'POST',
+      headers: { ...getAuthHeaders() },
+    }
+  );
+  return handleJson<ChipCheckoutResponse>(res);
 }
 
 export async function getEvent(slug: string): Promise<WeddingEvent | null> {
@@ -58,14 +114,6 @@ export async function getPhotos(
     { cache: 'no-store' }
   );
   return handleJson<PaginatedPhotosResponse>(res);
-}
-
-export async function likePhoto(slug: string, photoId: string): Promise<WeddingPhoto> {
-  const res = await fetch(
-    `${API_BASE_URL}/api/events/${encodeURIComponent(slug)}/photos/${encodeURIComponent(photoId)}/like`,
-    { method: 'POST' }
-  );
-  return handleJson<WeddingPhoto>(res);
 }
 
 async function readImageDimensions(file: File): Promise<{ width?: number; height?: number }> {
@@ -188,6 +236,7 @@ export async function uploadPhotoDirect(params: {
         objectKey: presigned.objectKey,
         ...(confirmedPosterKey ? { posterKey: confirmedPosterKey } : {}),
         ...(normalizedDurationMs !== undefined ? { durationMs: normalizedDurationMs } : {}),
+        ...(presigned.uploadToken ? { uploadToken: presigned.uploadToken } : {}),
         guestName,
         caption,
         width: dims.width,
@@ -211,7 +260,7 @@ export async function uploadThemeAsset(
     `${API_BASE_URL}/api/events/${encodeURIComponent(slug)}/theme/presign`,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
       body: JSON.stringify({
         slot,
         contentType,
@@ -244,9 +293,64 @@ export async function updateEventTheme(
     `${API_BASE_URL}/api/events/${encodeURIComponent(slug)}/theme`,
     {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
       body: JSON.stringify(themeConfig),
     }
   );
   return handleJson<WeddingEvent>(res);
+}
+
+export async function getAdminOverview(): Promise<AdminOverviewResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/admin/overview`, {
+    headers: { ...getAuthHeaders() },
+    cache: 'no-store',
+  });
+  return handleJson<AdminOverviewResponse>(res);
+}
+
+export async function getAdminEvents(params?: {
+  search?: string;
+  paymentStatus?: PaymentStatus;
+  limit?: number;
+  offset?: number;
+}): Promise<AdminEventsResponse> {
+  const query = new URLSearchParams();
+  if (params?.search) query.set('search', params.search);
+  if (params?.paymentStatus) query.set('paymentStatus', params.paymentStatus);
+  if (params?.limit !== undefined) query.set('limit', String(params.limit));
+  if (params?.offset !== undefined) query.set('offset', String(params.offset));
+  const qs = query.toString();
+  const res = await fetch(`${API_BASE_URL}/api/admin/events${qs ? `?${qs}` : ''}`, {
+    headers: { ...getAuthHeaders() },
+    cache: 'no-store',
+  });
+  return handleJson<AdminEventsResponse>(res);
+}
+
+export async function adminUpdateEvent(
+  slug: string,
+  input: AdminUpdateEventInput
+): Promise<WeddingEvent> {
+  const res = await fetch(`${API_BASE_URL}/api/admin/events/${encodeURIComponent(slug)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(input),
+  });
+  return handleJson<WeddingEvent>(res);
+}
+
+export async function adminDeleteEvent(slug: string): Promise<AdminDeleteEventResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/admin/events/${encodeURIComponent(slug)}`, {
+    method: 'DELETE',
+    headers: { ...getAuthHeaders() },
+  });
+  return handleJson<AdminDeleteEventResponse>(res);
+}
+
+export async function getAdminUsers(): Promise<AdminUsersResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/admin/users`, {
+    headers: { ...getAuthHeaders() },
+    cache: 'no-store',
+  });
+  return handleJson<AdminUsersResponse>(res);
 }
