@@ -292,11 +292,11 @@ class MemoryStore implements DataStore {
         eventId: demoId,
         mediaKind: 'photobooth',
         objectKey: 'demo/photobooth-four-poses.jpg',
-        url: 'https://images.unsplash.com/photo-1583939003579-730e3918a45a?auto=format&fit=crop&w=800&q=80',
+        url: '/samples/strips/photobooth-four-poses.jpg',
         guestName: 'Chloe & Ben',
         caption: 'Four poses, zero chill — congrats Maya & Liam!',
-        width: 720,
-        height: 1920,
+        width: 480,
+        height: 1320,
         likes: 27,
         createdAt: minutesAgo(17),
       },
@@ -305,11 +305,11 @@ class MemoryStore implements DataStore {
         eventId: demoId,
         mediaKind: 'photobooth',
         objectKey: 'demo/photobooth-bridesmaids.jpg',
-        url: 'https://images.unsplash.com/photo-1537633552985-df8429e8048b?auto=format&fit=crop&w=800&q=80',
+        url: '/samples/strips/photobooth-bridesmaids.jpg',
         guestName: 'Nadia P.',
         caption: 'Bridesmaids crew taking over the booth!',
-        width: 720,
-        height: 1920,
+        width: 480,
+        height: 1320,
         likes: 35,
         createdAt: minutesAgo(14),
       },
@@ -318,11 +318,11 @@ class MemoryStore implements DataStore {
         eventId: demoId,
         mediaKind: 'photobooth',
         objectKey: 'demo/photobooth-best-dressed.jpg',
-        url: 'https://images.unsplash.com/photo-1529634806980-85c3dd6d34ac?auto=format&fit=crop&w=800&q=80',
+        url: '/samples/strips/photobooth-best-dressed.jpg',
         guestName: 'Omar & Tariq',
         caption: 'Best dressed table in the conservatory',
-        width: 720,
-        height: 1920,
+        width: 480,
+        height: 1320,
         likes: 19,
         createdAt: minutesAgo(11),
       },
@@ -331,11 +331,11 @@ class MemoryStore implements DataStore {
         eventId: demoId,
         mediaKind: 'photobooth',
         objectKey: 'demo/photobooth-champagne-tower.jpg',
-        url: 'https://images.unsplash.com/photo-1515934751635-c81c6bc9a2d8?auto=format&fit=crop&w=800&q=80',
+        url: '/samples/strips/photobooth-champagne-tower.jpg',
         guestName: 'Grace L.',
         caption: 'Champagne tower energy all night long',
-        width: 720,
-        height: 1920,
+        width: 480,
+        height: 1320,
         likes: 22,
         createdAt: minutesAgo(8),
       },
@@ -344,11 +344,11 @@ class MemoryStore implements DataStore {
         eventId: demoId,
         mediaKind: 'photobooth',
         objectKey: 'demo/photobooth-dance-break.jpg',
-        url: 'https://images.unsplash.com/photo-1525772764200-be829a350797?auto=format&fit=crop&w=800&q=80',
+        url: '/samples/strips/photobooth-dance-break.jpg',
         guestName: 'Lucas & Mei',
         caption: 'Snuck away from the dance floor for a strip',
-        width: 720,
-        height: 1920,
+        width: 480,
+        height: 1320,
         likes: 14,
         createdAt: minutesAgo(5),
       },
@@ -357,11 +357,11 @@ class MemoryStore implements DataStore {
         eventId: demoId,
         mediaKind: 'photobooth',
         objectKey: 'demo/photobooth-sparklers.jpg',
-        url: 'https://images.unsplash.com/photo-1507504031003-b417219a0fde?auto=format&fit=crop&w=800&q=80',
+        url: '/samples/strips/photobooth-sparklers.jpg',
         guestName: 'Avery J.',
         caption: 'Sparklers, confetti, and endless smiles',
-        width: 720,
-        height: 1920,
+        width: 480,
+        height: 1320,
         likes: 38,
         createdAt: minutesAgo(2),
       },
@@ -457,6 +457,80 @@ class MemoryStore implements DataStore {
         likes: 52,
         createdAt: minutesAgo(1),
       },
+
+      // 6 Vinyl Voice Wishes
+      {
+        id: '22222222-2222-4222-8222-222222222219',
+        eventId: demoId,
+        mediaKind: 'audio',
+        objectKey: 'demo/voice-1.wav',
+        url: '/samples/audio/voice-1.wav',
+        durationMs: 8500,
+        guestName: 'Elena & Marcus',
+        caption: 'First Dance Toast from Table 4',
+        likes: 27,
+        createdAt: minutesAgo(15),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222220',
+        eventId: demoId,
+        mediaKind: 'audio',
+        objectKey: 'demo/voice-2.wav',
+        url: '/samples/audio/voice-2.wav',
+        durationMs: 11200,
+        guestName: 'Uncle David',
+        caption: 'Advice for a Happy Home',
+        likes: 31,
+        createdAt: minutesAgo(12),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222221',
+        eventId: demoId,
+        mediaKind: 'audio',
+        objectKey: 'demo/voice-3.wav',
+        url: '/samples/audio/voice-3.wav',
+        durationMs: 6800,
+        guestName: 'Priya N.',
+        caption: 'So Happy for You Two!',
+        likes: 22,
+        createdAt: minutesAgo(9),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222222',
+        eventId: demoId,
+        mediaKind: 'audio',
+        objectKey: 'demo/voice-4.wav',
+        url: '/samples/audio/voice-4.wav',
+        durationMs: 13400,
+        guestName: 'Leo & Hannah',
+        caption: 'Midnight Garden Serenade',
+        likes: 36,
+        createdAt: minutesAgo(6),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222223',
+        eventId: demoId,
+        mediaKind: 'audio',
+        objectKey: 'demo/voice-5.wav',
+        url: '/samples/audio/voice-5.wav',
+        durationMs: 9600,
+        guestName: 'Cousin Sofia',
+        caption: 'Childhood Memories & Cheers',
+        likes: 29,
+        createdAt: minutesAgo(3),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222224',
+        eventId: demoId,
+        mediaKind: 'audio',
+        objectKey: 'demo/voice-6.wav',
+        url: '/samples/audio/voice-6.wav',
+        durationMs: 12000,
+        guestName: 'Mom & Dad',
+        caption: 'Our Endless Love & Blessing',
+        likes: 48,
+        createdAt: minutesAgo(1),
+      },
     ];
 
     demoPhotos.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -520,12 +594,14 @@ class MemoryStore implements DataStore {
     let polaroidCount = 0;
     let photoboothCount = 0;
     let videoCount = 0;
+    let audioCount = 0;
     let totalLikes = 0;
 
     for (const p of photos) {
       if (p.mediaKind === 'polaroid') polaroidCount += 1;
       else if (p.mediaKind === 'photobooth') photoboothCount += 1;
       else if (p.mediaKind === 'video') videoCount += 1;
+      else if (p.mediaKind === 'audio') audioCount += 1;
       totalLikes += p.likes;
     }
 
@@ -534,10 +610,12 @@ class MemoryStore implements DataStore {
       polaroidCount,
       photoboothCount,
       videoCount,
+      audioCount,
       countsByKind: {
         polaroid: polaroidCount,
         photobooth: photoboothCount,
         video: videoCount,
+        audio: audioCount,
       },
       totalLikes,
     };
@@ -619,6 +697,7 @@ class MemoryStore implements DataStore {
     const { posterKey, ...publicFields } = photo;
     const record: WeddingPhoto = {
       ...publicFields,
+      wishColor: photo.wishColor ?? null,
       likes: 0,
       createdAt: new Date().toISOString(),
     };
@@ -727,6 +806,7 @@ class MemoryStore implements DataStore {
     let polaroidCount = 0;
     let photoboothCount = 0;
     let videoCount = 0;
+    let audioCount = 0;
     let totalLikes = 0;
 
     for (const photos of this.photosByEvent.values()) {
@@ -735,6 +815,7 @@ class MemoryStore implements DataStore {
         if (p.mediaKind === 'polaroid') polaroidCount += 1;
         else if (p.mediaKind === 'photobooth') photoboothCount += 1;
         else if (p.mediaKind === 'video') videoCount += 1;
+        else if (p.mediaKind === 'audio') audioCount += 1;
         totalLikes += p.likes;
       }
     }
@@ -750,6 +831,7 @@ class MemoryStore implements DataStore {
       polaroidCount,
       photoboothCount,
       videoCount,
+      audioCount,
       totalLikes,
       unitPriceSen,
       estimatedRevenueSen,
@@ -948,6 +1030,7 @@ class PostgresStore implements DataStore {
       durationMs: row.duration_ms != null ? Number(row.duration_ms) : undefined,
       guestName: String(row.guest_name),
       caption: String(row.caption ?? ''),
+      wishColor: row.wish_color != null ? String(row.wish_color) : null,
       width: row.width != null ? Number(row.width) : undefined,
       height: row.height != null ? Number(row.height) : undefined,
       likes: Number(row.likes ?? 0),
@@ -1029,6 +1112,7 @@ class PostgresStore implements DataStore {
          COUNT(p.id) FILTER (WHERE p.media_kind = 'polaroid')::int AS polaroid_count,
          COUNT(p.id) FILTER (WHERE p.media_kind = 'photobooth')::int AS photobooth_count,
          COUNT(p.id) FILTER (WHERE p.media_kind = 'video')::int AS video_count,
+         COUNT(p.id) FILTER (WHERE p.media_kind = 'audio')::int AS audio_count,
          COALESCE(SUM(p.likes), 0)::int AS total_likes
        FROM events e
        LEFT JOIN photos p ON p.event_id = e.id
@@ -1042,15 +1126,18 @@ class PostgresStore implements DataStore {
       const polaroidCount = Number(row.polaroid_count ?? 0);
       const photoboothCount = Number(row.photobooth_count ?? 0);
       const videoCount = Number(row.video_count ?? 0);
+      const audioCount = Number(row.audio_count ?? 0);
       return {
         ...this.mapEvent(row),
         polaroidCount,
         photoboothCount,
         videoCount,
+        audioCount,
         countsByKind: {
           polaroid: polaroidCount,
           photobooth: photoboothCount,
           video: videoCount,
+          audio: audioCount,
         },
         totalLikes: Number(row.total_likes ?? 0),
       };
@@ -1163,9 +1250,9 @@ class PostgresStore implements DataStore {
       const inserted = await client.query(
         `INSERT INTO photos (
            id, event_id, media_kind, object_key, url, poster_key, poster_url, duration_ms,
-           guest_name, caption, width, height
+           guest_name, caption, wish_color, width, height
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING *`,
         [
           photo.id,
@@ -1178,6 +1265,7 @@ class PostgresStore implements DataStore {
           photo.durationMs ?? null,
           photo.guestName,
           photo.caption,
+          photo.wishColor ?? null,
           photo.width ?? null,
           photo.height ?? null,
         ]
@@ -1366,6 +1454,7 @@ class PostgresStore implements DataStore {
            COUNT(*) FILTER (WHERE media_kind = 'polaroid')::int AS polaroid_count,
            COUNT(*) FILTER (WHERE media_kind = 'photobooth')::int AS photobooth_count,
            COUNT(*) FILTER (WHERE media_kind = 'video')::int AS video_count,
+           COUNT(*) FILTER (WHERE media_kind = 'audio')::int AS audio_count,
            COALESCE(SUM(likes), 0)::int AS total_likes
          FROM photos`
       ),
@@ -1386,6 +1475,7 @@ class PostgresStore implements DataStore {
       polaroidCount: Number(mRow.polaroid_count ?? 0),
       photoboothCount: Number(mRow.photobooth_count ?? 0),
       videoCount: Number(mRow.video_count ?? 0),
+      audioCount: Number(mRow.audio_count ?? 0),
       totalLikes: Number(mRow.total_likes ?? 0),
       unitPriceSen,
       estimatedRevenueSen,
@@ -1434,6 +1524,7 @@ class PostgresStore implements DataStore {
            COUNT(p.id) FILTER (WHERE p.media_kind = 'polaroid')::int AS polaroid_count,
            COUNT(p.id) FILTER (WHERE p.media_kind = 'photobooth')::int AS photobooth_count,
            COUNT(p.id) FILTER (WHERE p.media_kind = 'video')::int AS video_count,
+           COUNT(p.id) FILTER (WHERE p.media_kind = 'audio')::int AS audio_count,
            COALESCE(SUM(p.likes), 0)::int AS total_likes
          FROM events e
          LEFT JOIN host_profiles hp ON hp.id = e.host_user_id
@@ -1451,15 +1542,18 @@ class PostgresStore implements DataStore {
       const polaroidCount = Number(row.polaroid_count ?? 0);
       const photoboothCount = Number(row.photobooth_count ?? 0);
       const videoCount = Number(row.video_count ?? 0);
+      const audioCount = Number(row.audio_count ?? 0);
       return {
         ...this.mapEvent(row),
         polaroidCount,
         photoboothCount,
         videoCount,
+        audioCount,
         countsByKind: {
           polaroid: polaroidCount,
           photobooth: photoboothCount,
           video: videoCount,
+          audio: audioCount,
         },
         totalLikes: Number(row.total_likes ?? 0),
         hostEmail: row.host_email != null ? String(row.host_email) : null,
@@ -1540,7 +1634,8 @@ class PostgresStore implements DataStore {
           `event:slug:${event.slug}`,
           `event:count:${event.id}:polaroid`,
           `event:count:${event.id}:photobooth`,
-          `event:count:${event.id}:video`
+          `event:count:${event.id}:video`,
+          `event:count:${event.id}:audio`
         );
       }
 

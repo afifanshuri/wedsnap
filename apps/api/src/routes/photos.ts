@@ -1,10 +1,12 @@
 import type { FastifyInstance, preHandlerHookHandler } from 'fastify';
 import type { Redis } from 'ioredis';
 import {
+  ALLOWED_AUDIO_MIME_TYPES,
   ALLOWED_IMAGE_MIME_TYPES,
   ALLOWED_MEDIA_MIME_TYPES,
   ALLOWED_POSTER_MIME_TYPES,
   ALLOWED_VIDEO_MIME_TYPES,
+  MAX_AUDIO_SIZE_BYTES,
   MAX_IMAGE_UPLOAD_BYTES,
   MAX_POSTER_UPLOAD_BYTES,
   MAX_VIDEO_UPLOAD_BYTES,
@@ -25,10 +27,38 @@ const UPLOAD_TOKEN_TTL_MS = 15 * 60 * 1000;
 
 const VIDEO_PRESIGN_IP_LIMIT = 5;
 const VIDEO_PRESIGN_EVENT_LIMIT = 60;
+const AUDIO_PRESIGN_IP_LIMIT = 10;
+const AUDIO_PRESIGN_EVENT_LIMIT = 60;
 const RATE_LIMIT_WINDOW_SEC = 60;
 const MAX_SSE_STREAMS_PER_IP = 10;
 const LOCAL_OBJECT_KEY_REGEX =
-  /^events\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(polaroid|photobooth|video|theme)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.poster)?\.(jpg|png|webp|avif|heic|webm|mp4)$/i;
+  /^events\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(polaroid|photobooth|video|audio|theme)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.poster)?\.(jpg|png|webp|avif|heic|webm|mp4|m4a|mp3|ogg|wav|aac)$/i;
+
+const MEDIA_UPLOAD_CONSTRAINTS: Record<
+  MediaKind,
+  { allowedMimes: readonly string[]; maxBytes: number; extPattern: string }
+> = {
+  polaroid: {
+    allowedMimes: ALLOWED_IMAGE_MIME_TYPES,
+    maxBytes: MAX_IMAGE_UPLOAD_BYTES,
+    extPattern: '(jpg|png|webp|avif|heic)',
+  },
+  photobooth: {
+    allowedMimes: ALLOWED_IMAGE_MIME_TYPES,
+    maxBytes: MAX_IMAGE_UPLOAD_BYTES,
+    extPattern: '(jpg|png|webp|avif|heic)',
+  },
+  video: {
+    allowedMimes: ALLOWED_VIDEO_MIME_TYPES,
+    maxBytes: MAX_VIDEO_UPLOAD_BYTES,
+    extPattern: '(webm|mp4)',
+  },
+  audio: {
+    allowedMimes: ALLOWED_AUDIO_MIME_TYPES,
+    maxBytes: MAX_AUDIO_SIZE_BYTES,
+    extPattern: '(webm|m4a|mp3|ogg|wav|aac)',
+  },
+};
 
 function isMediaKind(value: string): value is MediaKind {
   return (MEDIA_KINDS as readonly string[]).includes(value);
@@ -40,7 +70,7 @@ function isValidObjectKey(
   photoId: string,
   objectKey: string
 ): boolean {
-  const extPattern = mediaKind === 'video' ? '(webm|mp4)' : '(jpg|png|webp|avif|heic)';
+  const { extPattern } = MEDIA_UPLOAD_CONSTRAINTS[mediaKind];
   const pattern = new RegExp(`^events/${eventId}/${mediaKind}/${photoId}\\.${extPattern}$`);
   return pattern.test(objectKey);
 }
@@ -210,25 +240,30 @@ export async function registerPhotoRoutes(
         });
       }
 
-      if (parsed.data.mediaKind === 'video') {
+      if (parsed.data.mediaKind === 'video' || parsed.data.mediaKind === 'audio') {
+        const isVideo = parsed.data.mediaKind === 'video';
+        const ipMax = isVideo ? VIDEO_PRESIGN_IP_LIMIT : AUDIO_PRESIGN_IP_LIMIT;
+        const eventMax = isVideo ? VIDEO_PRESIGN_EVENT_LIMIT : AUDIO_PRESIGN_EVENT_LIMIT;
+        const kindLabel = parsed.data.mediaKind;
+
         const ipLimit = await videoLimiter.consume(
-          `rl:video:ip:${request.ip}`,
-          VIDEO_PRESIGN_IP_LIMIT,
+          `rl:${kindLabel}:ip:${request.ip}`,
+          ipMax,
           RATE_LIMIT_WINDOW_SEC
         );
         if (!ipLimit.allowed) {
           reply.header('Retry-After', String(ipLimit.retryAfterSec));
-          return reply.status(429).send({ error: 'Too many video upload requests. Please wait a moment.' });
+          return reply.status(429).send({ error: `Too many ${kindLabel} upload requests. Please wait a moment.` });
         }
 
         const eventLimit = await videoLimiter.consume(
-          `rl:video:event:${event.id}`,
-          VIDEO_PRESIGN_EVENT_LIMIT,
+          `rl:${kindLabel}:event:${event.id}`,
+          eventMax,
           RATE_LIMIT_WINDOW_SEC
         );
         if (!eventLimit.allowed) {
           reply.header('Retry-After', String(eventLimit.retryAfterSec));
-          return reply.status(429).send({ error: 'Event video upload queue is busy. Please try again shortly.' });
+          return reply.status(429).send({ error: `Event ${kindLabel} upload queue is busy. Please try again shortly.` });
         }
       }
 
@@ -298,6 +333,7 @@ export async function registerPhotoRoutes(
         durationMs,
         guestName,
         caption,
+        wishColor,
         width,
         height,
         uploadToken,
@@ -329,9 +365,7 @@ export async function registerPhotoRoutes(
         return reply.status(400).send({ error: 'Poster key does not match event or video ID' });
       }
 
-      const allowedMimes =
-        mediaKind === 'video' ? ALLOWED_VIDEO_MIME_TYPES : ALLOWED_IMAGE_MIME_TYPES;
-      const maxBytes = mediaKind === 'video' ? MAX_VIDEO_UPLOAD_BYTES : MAX_IMAGE_UPLOAD_BYTES;
+      const { allowedMimes, maxBytes } = MEDIA_UPLOAD_CONSTRAINTS[mediaKind];
 
       const mediaError = await verifyUploadedObject(storage, objectKey, allowedMimes, maxBytes, 'media');
       if (mediaError) {
@@ -363,6 +397,7 @@ export async function registerPhotoRoutes(
           durationMs,
           guestName,
           caption,
+          wishColor: wishColor ?? null,
           width,
           height,
         });

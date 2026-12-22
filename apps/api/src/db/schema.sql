@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS photos (
   duration_ms INTEGER,
   guest_name VARCHAR(80) NOT NULL DEFAULT 'Wedding Guest',
   caption VARCHAR(280) NOT NULL DEFAULT '',
+  wish_color TEXT,
   width INTEGER,
   height INTEGER,
   likes INTEGER NOT NULL DEFAULT 0,
@@ -46,7 +47,8 @@ ALTER TABLE photos
   ADD COLUMN IF NOT EXISTS media_kind VARCHAR(16) NOT NULL DEFAULT 'polaroid',
   ADD COLUMN IF NOT EXISTS duration_ms INTEGER,
   ADD COLUMN IF NOT EXISTS poster_key TEXT,
-  ADD COLUMN IF NOT EXISTS poster_url TEXT;
+  ADD COLUMN IF NOT EXISTS poster_url TEXT,
+  ADD COLUMN IF NOT EXISTS wish_color TEXT;
 
 DO $$
 BEGIN
@@ -66,21 +68,15 @@ BEGIN
       CHECK (payment_status IN ('draft', 'paid'));
   END IF;
 
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'chk_photos_media_kind'
-  ) THEN
-    ALTER TABLE photos
-      ADD CONSTRAINT chk_photos_media_kind
-      CHECK (media_kind IN ('polaroid', 'photobooth', 'video'));
-  END IF;
+  ALTER TABLE photos DROP CONSTRAINT IF EXISTS chk_photos_media_kind;
+  ALTER TABLE photos
+    ADD CONSTRAINT chk_photos_media_kind
+    CHECK (media_kind IN ('polaroid', 'photobooth', 'video', 'audio'));
 
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'chk_photos_duration_ms'
-  ) THEN
-    ALTER TABLE photos
-      ADD CONSTRAINT chk_photos_duration_ms
-      CHECK (duration_ms IS NULL OR (duration_ms > 0 AND duration_ms <= 30000));
-  END IF;
+  ALTER TABLE photos DROP CONSTRAINT IF EXISTS chk_photos_duration_ms;
+  ALTER TABLE photos
+    ADD CONSTRAINT chk_photos_duration_ms
+    CHECK (duration_ms IS NULL OR (duration_ms > 0 AND duration_ms <= 60000));
 END $$;
 
 -- Composite index for ultra-fast unfiltered keyset (cursor) pagination

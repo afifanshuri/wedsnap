@@ -4,11 +4,14 @@ import { useEffect, useId, useRef } from 'react';
 import { Trash2, X } from 'lucide-react';
 import type { MediaKind, WeddingPhoto } from '@wedsnap/shared';
 import { useDialogLightDismissFallback } from '@/lib/dialog';
+import { formatTapeDuration } from './VhsTapeRackView';
+import { VinylDisc } from './VinylDisc';
 
 const KIND_LABELS: Record<MediaKind, string> = {
   polaroid: 'Polaroid',
   photobooth: 'Photobooth Strip',
   video: 'Cassette Wish',
+  audio: 'Vinyl Voice Wish',
 };
 
 function formatPreviewDate(iso: string): string {
@@ -100,6 +103,23 @@ export function MediaPreviewDialog({
                 preload="metadata"
                 className="max-h-[60vh] w-full bg-[#1f1c1a] object-contain"
               />
+            ) : kind === 'audio' ? (
+              <div className="flex flex-col items-center gap-4 p-5 sm:p-6">
+                <div className="w-40 sm:w-44">
+                  <VinylDisc
+                    guestName={guest}
+                    caption={photo.caption}
+                    durationLabel={formatTapeDuration(photo.durationMs)}
+                    compact
+                  />
+                </div>
+                <audio
+                  src={photo.url}
+                  controls
+                  preload="metadata"
+                  className="w-full"
+                />
+              </div>
             ) : (
               <img
                 src={photo.url}

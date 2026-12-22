@@ -29,6 +29,7 @@ function LoginFormContent() {
   const [demoLoading, setDemoLoading] = useState(false);
   const [demoAdminLoading, setDemoAdminLoading] = useState(false);
   const [demoAvailable, setDemoAvailable] = useState(true);
+  const [showForgotHelp, setShowForgotHelp] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -172,17 +173,28 @@ function LoginFormContent() {
               placeholder="couple@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="min-h-[44px] w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] px-4 py-2.5 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#b86b52]"
+              className="min-h-[44px] w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] px-4 py-2.5 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white focus:ring-2 focus:ring-[#b86b52]/20 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#b86b52]"
             />
           </div>
 
           <div>
-            <label
-              htmlFor="login-password"
-              className="mb-1.5 block text-sm font-medium text-[#1f1c1a]"
-            >
-              Password
-            </label>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label
+                htmlFor="login-password"
+                className="block text-sm font-medium text-[#1f1c1a]"
+              >
+                Password
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowForgotHelp((prev) => !prev)}
+                aria-expanded={showForgotHelp}
+                aria-controls="forgot-password-note"
+                className="text-xs font-medium text-[#9e533b] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]"
+              >
+                Forgot password?
+              </button>
+            </div>
             <div className="relative">
               <input
                 id="login-password"
@@ -191,9 +203,10 @@ function LoginFormContent() {
                 autoComplete="current-password"
                 enterKeyHint="done"
                 required
+                placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] py-2.5 pr-12 pl-4 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#b86b52]"
+                className="min-h-[44px] w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] py-2.5 pr-12 pl-4 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white focus:ring-2 focus:ring-[#b86b52]/20 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#b86b52]"
               />
               <button
                 type="button"
@@ -209,6 +222,15 @@ function LoginFormContent() {
                 )}
               </button>
             </div>
+            {showForgotHelp && (
+              <p
+                id="forgot-password-note"
+                className="mt-2 rounded-xl border border-[#e9e2d8] bg-[#faf8f5] px-3.5 py-2.5 text-xs leading-relaxed text-[#665e57]"
+              >
+                Need a reset? Contact your WedSnap gallery admin or support team, or use the
+                Demo Couple sign-in above in local development.
+              </p>
+            )}
           </div>
 
           {error && (

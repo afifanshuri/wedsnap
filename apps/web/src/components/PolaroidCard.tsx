@@ -20,6 +20,8 @@ interface PolaroidCardProps {
   isJustStuck?: boolean;
   /** Eagerly load & synchronously decode inside active 3D turning leaves to prevent Frame-0 white flash. */
   eagerSync?: boolean;
+  /** Omit the guest name/caption block and keep a clean white Polaroid bottom lip. */
+  hideCaption?: boolean;
 }
 
 export function PolaroidCard({
@@ -32,6 +34,7 @@ export function PolaroidCard({
   density,
   isJustStuck = false,
   eagerSync = false,
+  hideCaption = false,
 }: PolaroidCardProps) {
   const isAlbum = variant === 'album';
   const resolvedDensity = density ?? (compact ? 'compact' : 'default');
@@ -40,6 +43,17 @@ export function PolaroidCard({
   const articleStyle = isAlbum
     ? ({ '--polaroid-tilt': `${tiltDeg}deg` } as CSSProperties)
     : undefined;
+  const paddingClass = hideCaption
+    ? isScrapbook
+      ? 'polaroid-paper-frame-scrapbook p-1.5 pb-3 sm:p-2 sm:pb-3.5'
+      : isCompact
+        ? 'p-2.5 pb-5'
+        : 'p-3 pb-7'
+    : isScrapbook
+      ? 'polaroid-paper-frame-scrapbook p-1.5 pb-2 sm:p-2 sm:pb-2.5'
+      : isCompact
+        ? 'p-2.5 pb-4'
+        : 'p-3 pb-6';
 
   return (
     <article
@@ -50,11 +64,7 @@ export function PolaroidCard({
           ? 'album-polaroid-tilt polaroid-paper-frame-album'
           : 'hover:-translate-y-0.5 hover:shadow-md',
         isAlbum && isJustStuck ? 'album-polaroid-stick' : '',
-        isScrapbook
-          ? 'polaroid-paper-frame-scrapbook p-1.5 pb-2 sm:p-2 sm:pb-2.5'
-          : isCompact
-            ? 'p-2.5 pb-4'
-            : 'p-3 pb-6',
+        paddingClass,
       ].join(' ')}
     >
       {isAlbum && isJustStuck && (
@@ -97,38 +107,40 @@ export function PolaroidCard({
         />
       </button>
 
-      <div
-        className={
-          isScrapbook
-            ? 'mt-1 px-0.5 sm:mt-1.5'
-            : isCompact
-              ? 'mt-2 px-0.5'
-              : 'mt-2.5 px-1'
-        }
-      >
-        <div className="min-w-0">
-          <p
-            className={
-              isScrapbook
-                ? 'truncate text-xs font-semibold text-[#1f1c1a]'
-                : 'truncate text-sm font-semibold text-[#1f1c1a]'
-            }
-          >
-            {photo.guestName}
-          </p>
-          {photo.caption && (
+      {!hideCaption && (
+        <div
+          className={
+            isScrapbook
+              ? 'mt-1 px-0.5 sm:mt-1.5'
+              : isCompact
+                ? 'mt-2 px-0.5'
+                : 'mt-2.5 px-1'
+          }
+        >
+          <div className="min-w-0">
             <p
               className={
                 isScrapbook
-                  ? 'font-serif-display mt-0.5 line-clamp-1 text-[11px] italic text-[#665e57]'
-                  : 'font-serif-display mt-0.5 line-clamp-2 text-xs italic text-[#665e57]'
+                  ? 'truncate text-xs font-semibold text-[#1f1c1a]'
+                  : 'truncate text-sm font-semibold text-[#1f1c1a]'
               }
             >
-              {photo.caption}
+              {photo.guestName}
             </p>
-          )}
+            {photo.caption && (
+              <p
+                className={
+                  isScrapbook
+                    ? 'font-serif-display mt-0.5 line-clamp-1 text-[11px] italic text-[#665e57]'
+                    : 'font-serif-display mt-0.5 line-clamp-2 text-xs italic text-[#665e57]'
+                }
+              >
+                {photo.caption}
+              </p>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </article>
   );
 }

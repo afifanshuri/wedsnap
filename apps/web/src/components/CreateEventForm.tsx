@@ -49,6 +49,7 @@ export function CreateEventForm({ onCreated, embedded = false }: CreateEventForm
 
   return (
     <form
+      id="create-gallery"
       onSubmit={onSubmit}
       className={
         embedded
@@ -75,11 +76,11 @@ export function CreateEventForm({ onCreated, embedded = false }: CreateEventForm
             placeholder="e.g. Sofia & Daniel"
             value={coupleNames}
             onChange={(e) => setCoupleNames(e.target.value)}
-            className="w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] px-4 py-2.5 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white"
+            className="min-h-[44px] w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] px-4 py-2.5 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white focus:ring-2 focus:ring-[#b86b52]/20"
           />
         </div>
 
-        <div>
+        <div className="sm:col-span-2">
           <label htmlFor="eventTitle" className="mb-1.5 block text-sm font-medium text-[#1f1c1a]">
             Gallery title
           </label>
@@ -89,11 +90,11 @@ export function CreateEventForm({ onCreated, embedded = false }: CreateEventForm
             placeholder="Sofia & Daniel's Wedding"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            className="w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] px-4 py-2.5 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white"
+            className="min-h-[44px] w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] px-4 py-2.5 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white focus:ring-2 focus:ring-[#b86b52]/20"
           />
         </div>
 
-        <div>
+        <div className="sm:col-span-2">
           <label htmlFor="eventDate" className="mb-1.5 block text-sm font-medium text-[#1f1c1a]">
             Wedding date *
           </label>
@@ -103,7 +104,7 @@ export function CreateEventForm({ onCreated, embedded = false }: CreateEventForm
             required
             value={eventDate}
             onChange={(e) => setEventDate(e.target.value)}
-            className="w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] px-4 py-2.5 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white"
+            className="min-h-[44px] w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] px-4 py-2.5 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white focus:ring-2 focus:ring-[#b86b52]/20"
           />
         </div>
 
@@ -117,7 +118,7 @@ export function CreateEventForm({ onCreated, embedded = false }: CreateEventForm
             placeholder="Villa Balbianello, Lake Como"
             value={location}
             onChange={(e) => setLocation(e.target.value)}
-            className="w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] px-4 py-2.5 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white"
+            className="min-h-[44px] w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] px-4 py-2.5 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white focus:ring-2 focus:ring-[#b86b52]/20"
           />
         </div>
 
@@ -131,7 +132,7 @@ export function CreateEventForm({ onCreated, embedded = false }: CreateEventForm
             placeholder="Scan, snap, and share your favorite moments from tonight!"
             value={welcomeMessage}
             onChange={(e) => setWelcomeMessage(e.target.value)}
-            className="w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] px-4 py-2.5 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white"
+            className="min-h-[44px] w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] px-4 py-2.5 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white focus:ring-2 focus:ring-[#b86b52]/20"
           />
         </div>
       </div>
@@ -145,7 +146,7 @@ export function CreateEventForm({ onCreated, embedded = false }: CreateEventForm
       <button
         type="submit"
         disabled={submitting}
-        className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#b86b52] px-6 py-3 text-sm font-medium text-white transition hover:bg-[#9e533b] disabled:opacity-60"
+        className="mt-6 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#b86b52] px-6 py-3 text-sm font-medium text-white transition hover:bg-[#9e533b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:opacity-60"
       >
         {submitting ? 'Creating gallery…' : 'Launch Wedding Gallery'}
         <ArrowRight className="h-4 w-4" aria-hidden="true" />

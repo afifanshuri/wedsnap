@@ -54,6 +54,15 @@ const DEVELOP_START_OFFSET_MS = 1400; // Developing begins smoothly mid-eject
 const EJECT_DURATION_MS = 2800; // Lush motorized 2.8s slide-out
 const DEVELOP_DURATION_MS = 1800; // Full reveal completes shortly after eject
 
+const WISH_INK_COLORS = [
+  { id: 'espresso', label: 'Espresso Ink', hex: '#1f1c1a' },
+  { id: 'sepia', label: 'Warm Sepia', hex: '#5c4033' },
+  { id: 'terracotta', label: 'Terracotta', hex: '#9e533b' },
+  { id: 'sage', label: 'Sage Olive', hex: '#3d5a45' },
+  { id: 'navy', label: 'Navy Ink', hex: '#1e3a5f' },
+  { id: 'plum', label: 'Dusty Plum', hex: '#6b3a5b' },
+] as const;
+
 const WEDDING_POSE_PROMPTS = [
   'Toast with your table!',
   'Candid laugh!',
@@ -171,6 +180,7 @@ export function PolaroidCameraModal({
   const titleId = useId();
   const guestNameId = useId();
   const captionId = useId();
+  const inkLabelId = useId();
   const fallbackFileId = useId();
 
   const [phase, setPhase] = useState<CameraPhase>('initializing');
@@ -187,6 +197,7 @@ export function PolaroidCameraModal({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [guestName, setGuestName] = useState('');
   const [caption, setCaption] = useState('');
+  const [wishColor, setWishColor] = useState<string>(WISH_INK_COLORS[0].hex);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState('');
 
@@ -320,6 +331,7 @@ export function PolaroidCameraModal({
       setFacingMode('environment');
       setGuestName('');
       setCaption('');
+      setWishColor(WISH_INK_COLORS[0].hex);
       setError(null);
       setStatusMessage('');
       setCapturedFile(null);
@@ -553,6 +565,7 @@ export function PolaroidCameraModal({
     setCapturedFile(null);
     setDevelopActive(false);
     setCountdownValue(null);
+    setWishColor(WISH_INK_COLORS[0].hex);
     hasFocusedReviewRef.current = false;
     setError(null);
     setStatusMessage('');
@@ -583,10 +596,12 @@ export function PolaroidCameraModal({
         file: capturedFile,
         guestName: guestName.trim() || 'Wedding Guest',
         caption: caption.trim(),
+        wishColor,
       });
       onUploaded(photo);
       setCapturedFile(null);
       setCaption('');
+      setWishColor(WISH_INK_COLORS[0].hex);
       releasePreviewUrl();
       dialogRef.current?.close();
     } catch (err) {
@@ -989,8 +1004,41 @@ export function PolaroidCameraModal({
                         value={caption}
                         onChange={(e) => setCaption(e.target.value)}
                         disabled={isUploading}
-                        className="font-serif-display w-full border-b border-[#e3dacd] bg-transparent px-1 py-2 text-base italic text-[#1f1c1a] placeholder:text-[#665e57]/70 outline-none transition focus:border-[#b86b52] disabled:opacity-60"
+                        style={{ color: wishColor }}
+                        className="font-serif-display w-full border-b border-[#e3dacd] bg-transparent px-1 py-2 text-base italic placeholder:text-[#665e57]/70 outline-none transition focus:border-[#b86b52] disabled:opacity-60"
                       />
+                      <div className="mt-2.5 flex items-center justify-between gap-2">
+                        <span id={inkLabelId} className="text-[11px] font-medium text-[#665e57]">
+                          Ink color
+                        </span>
+                        <div
+                          role="group"
+                          aria-labelledby={inkLabelId}
+                          className="flex items-center gap-1.5"
+                        >
+                          {WISH_INK_COLORS.map((swatch) => {
+                            const isSelected = wishColor === swatch.hex;
+                            return (
+                              <button
+                                key={swatch.id}
+                                type="button"
+                                onClick={() => setWishColor(swatch.hex)}
+                                aria-pressed={isSelected}
+                                aria-label={`Select ${swatch.label} ink`}
+                                disabled={isUploading}
+                                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full p-1 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:opacity-50"
+                              >
+                                <span
+                                  className={`h-5 w-5 rounded-full border border-black/10 transition-transform ${
+                                    isSelected ? 'scale-110 ring-2 ring-[#1f1c1a] ring-offset-2' : ''
+                                  }`}
+                                  style={{ backgroundColor: swatch.hex }}
+                                />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>

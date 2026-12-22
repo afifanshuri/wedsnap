@@ -392,13 +392,14 @@ export interface WeddingEvent {
   paidAt?: string | null;
 }
 
-export const MEDIA_KINDS = ['polaroid', 'photobooth', 'video'] as const;
+export const MEDIA_KINDS = ['polaroid', 'photobooth', 'video', 'audio'] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 
 export interface HostEventSummary extends WeddingEvent {
   polaroidCount: number;
   photoboothCount: number;
   videoCount: number;
+  audioCount: number;
   countsByKind: Record<MediaKind, number>;
   totalLikes: number;
 }
@@ -425,6 +426,7 @@ export interface AdminOverviewMetrics {
   polaroidCount: number;
   photoboothCount: number;
   videoCount: number;
+  audioCount: number;
   totalLikes: number;
   unitPriceSen: number;
   estimatedRevenueSen: number;
@@ -498,6 +500,16 @@ export const ALLOWED_VIDEO_MIME_TYPES = [
   'video/mp4',
 ] as const;
 
+export const ALLOWED_AUDIO_MIME_TYPES = [
+  'audio/webm',
+  'audio/mp4',
+  'audio/mpeg',
+  'audio/ogg',
+  'audio/wav',
+  'audio/aac',
+  'audio/x-m4a',
+] as const;
+
 export const ALLOWED_POSTER_MIME_TYPES = [
   'image/jpeg',
   'image/webp',
@@ -506,13 +518,16 @@ export const ALLOWED_POSTER_MIME_TYPES = [
 export const ALLOWED_MEDIA_MIME_TYPES = [
   ...ALLOWED_IMAGE_MIME_TYPES,
   ...ALLOWED_VIDEO_MIME_TYPES,
+  ...ALLOWED_AUDIO_MIME_TYPES,
 ] as const;
 
 export const MAX_IMAGE_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB (polaroid & photobooth)
 export const MAX_VIDEO_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB (hard cap for VHS clips)
+export const MAX_AUDIO_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB (Vinyl voice wishes)
 export const MAX_POSTER_UPLOAD_BYTES = 1 * 1024 * 1024; // 1 MB (video thumbnail frame)
 export const DEFAULT_VIDEO_DURATION_MS = 15_000; // 15s UX default
 export const MAX_VIDEO_DURATION_MS = 30_000; // 30s hard server cap
+export const MAX_AUDIO_DURATION_MS = 60_000; // 60s hard server cap for voice wishes
 
 // Backward-compatible alias for existing image callers
 export const MAX_UPLOAD_BYTES = MAX_IMAGE_UPLOAD_BYTES;
@@ -525,15 +540,19 @@ export const presignUploadSchema = z
     sizeBytes: z.number().int().positive().max(MAX_VIDEO_UPLOAD_BYTES),
     guestName: z.string().trim().min(1).max(80).default('Wedding Guest'),
     caption: z.string().trim().max(280).optional().default(''),
+    wishColor: z.string().regex(HEX_COLOR_REGEX).nullable().optional(),
     includePoster: z.boolean().optional().default(false),
     posterContentType: z.enum(ALLOWED_POSTER_MIME_TYPES).optional(),
     posterSizeBytes: z.number().int().positive().max(MAX_POSTER_UPLOAD_BYTES).optional(),
   })
   .superRefine((data, ctx) => {
     const isVideo = data.mediaKind === 'video';
+    const isAudio = data.mediaKind === 'audio';
     const allowedMimes: readonly string[] = isVideo
       ? ALLOWED_VIDEO_MIME_TYPES
-      : ALLOWED_IMAGE_MIME_TYPES;
+      : isAudio
+        ? ALLOWED_AUDIO_MIME_TYPES
+        : ALLOWED_IMAGE_MIME_TYPES;
 
     if (!allowedMimes.includes(data.contentType)) {
       ctx.addIssue({
@@ -543,7 +562,11 @@ export const presignUploadSchema = z
       });
     }
 
-    const maxBytes = isVideo ? MAX_VIDEO_UPLOAD_BYTES : MAX_IMAGE_UPLOAD_BYTES;
+    const maxBytes = isVideo
+      ? MAX_VIDEO_UPLOAD_BYTES
+      : isAudio
+        ? MAX_AUDIO_SIZE_BYTES
+        : MAX_IMAGE_UPLOAD_BYTES;
     if (data.sizeBytes > maxBytes) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -552,10 +575,10 @@ export const presignUploadSchema = z
       });
     }
 
-    if (data.includePoster && !isVideo) {
+    if (!isVideo && (data.includePoster || data.posterContentType !== undefined || data.posterSizeBytes !== undefined)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['includePoster'],
+        path: [data.includePoster ? 'includePoster' : 'posterContentType'],
         message: 'Poster upload is only supported for video mediaKind',
       });
     }
@@ -598,27 +621,67 @@ export const confirmUploadSchema = z
     mediaKind: z.enum(MEDIA_KINDS).optional().default('polaroid'),
     objectKey: z.string().min(1).max(300),
     posterKey: z.string().min(1).max(300).optional(),
-    durationMs: z.number().int().positive().max(MAX_VIDEO_DURATION_MS).optional(),
+    durationMs: z
+      .number()
+      .int()
+      .positive()
+      .max(Math.max(MAX_VIDEO_DURATION_MS, MAX_AUDIO_DURATION_MS))
+      .optional(),
     guestName: z.string().trim().min(1).max(80).default('Wedding Guest'),
     caption: z.string().trim().max(280).optional().default(''),
+    wishColor: z.string().regex(HEX_COLOR_REGEX).nullable().optional(),
     width: z.number().int().positive().max(12000).optional(),
     height: z.number().int().positive().max(12000).optional(),
     uploadToken: z.string().min(1).optional(),
   })
   .superRefine((data, ctx) => {
-    if (data.mediaKind !== 'video' && (data.durationMs !== undefined || data.posterKey !== undefined)) {
+    if (data.mediaKind !== 'video' && data.posterKey !== undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['mediaKind'],
-        message: 'durationMs and posterKey are only valid for video mediaKind',
+        path: ['posterKey'],
+        message: 'posterKey is only valid for video mediaKind',
       });
     }
-    if (data.mediaKind === 'video' && (typeof data.durationMs !== 'number' || data.durationMs <= 0)) {
+
+    const isTimedMedia = data.mediaKind === 'video' || data.mediaKind === 'audio';
+    if (!isTimedMedia && data.durationMs !== undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['durationMs'],
-        message: 'durationMs is required for video uploads',
+        message: 'durationMs is only valid for video and audio mediaKind',
       });
+    }
+
+    if (data.mediaKind === 'video') {
+      if (typeof data.durationMs !== 'number' || data.durationMs <= 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['durationMs'],
+          message: 'durationMs is required for video uploads',
+        });
+      } else if (data.durationMs > MAX_VIDEO_DURATION_MS) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['durationMs'],
+          message: `durationMs must not exceed ${MAX_VIDEO_DURATION_MS}ms for video uploads`,
+        });
+      }
+    }
+
+    if (data.mediaKind === 'audio') {
+      if (typeof data.durationMs !== 'number' || data.durationMs <= 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['durationMs'],
+          message: 'durationMs is required for audio uploads',
+        });
+      } else if (data.durationMs > MAX_AUDIO_DURATION_MS) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['durationMs'],
+          message: `durationMs must not exceed ${MAX_AUDIO_DURATION_MS}ms for audio uploads`,
+        });
+      }
     }
   });
 
@@ -634,6 +697,7 @@ export interface WeddingPhoto {
   durationMs?: number;
   guestName: string;
   caption: string;
+  wishColor?: string | null;
   width?: number;
   height?: number;
   likes: number;

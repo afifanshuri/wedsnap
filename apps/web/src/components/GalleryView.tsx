@@ -33,6 +33,8 @@ import { PhotoboothWallView } from './PhotoboothWallView';
 import { PolaroidCameraModal } from './PolaroidCameraModal';
 import { UploadModal } from './UploadModal';
 import { VhsTapeRackView } from './VhsTapeRackView';
+import { VinylRackView } from './VinylRackView';
+import { VoiceRecorderModal } from './VoiceRecorderModal';
 import { WedSnapBrand } from './WedSnapBrand';
 import { VideoRecorderModal } from './VideoRecorderModal';
 import { WeddingAlbumView } from './WeddingAlbumView';
@@ -55,6 +57,7 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
     polaroid: initialPhotos.nextCursor,
     photobooth: null,
     video: null,
+    audio: null,
   });
   const [kindCounts, setKindCounts] = useState<Record<MediaKind, number>>(() => {
     const polaroidCount = initialPhotos.items.filter(
@@ -66,10 +69,17 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
     const videoCount = initialPhotos.items.filter(
       (p) => resolveMediaKind(p) === 'video'
     ).length;
+    const audioCount = initialPhotos.items.filter(
+      (p) => resolveMediaKind(p) === 'audio'
+    ).length;
     return {
-      polaroid: Math.max(polaroidCount, initialPhotos.totalCount - photoboothCount - videoCount),
+      polaroid: Math.max(
+        polaroidCount,
+        initialPhotos.totalCount - photoboothCount - videoCount - audioCount
+      ),
       photobooth: photoboothCount,
       video: videoCount,
+      audio: audioCount,
     };
   });
   const [totalCount, setTotalCount] = useState<number>(initialPhotos.totalCount);
@@ -88,10 +98,12 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
   const [stickRequestVersion, setStickRequestVersion] = useState(0);
   const [justPinnedStripId, setJustPinnedStripId] = useState<string | null>(null);
   const [justSlidTapeId, setJustSlidTapeId] = useState<string | null>(null);
+  const [justRecordedAudioId, setJustRecordedAudioId] = useState<string | null>(null);
 
   const [polaroidOpen, setPolaroidOpen] = useState(false);
   const [photoboothOpen, setPhotoboothOpen] = useState(false);
   const [videoOpen, setVideoOpen] = useState(false);
+  const [vinylOpen, setVinylOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [themeConfig, setThemeConfig] = useState<EventThemeConfig | undefined>(
     event.themeConfig
@@ -138,32 +150,43 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
     () => photos.filter((p) => resolveMediaKind(p) === 'video'),
     [photos]
   );
+  const vinylPhotos = useMemo(
+    () => photos.filter((p) => resolveMediaKind(p) === 'audio'),
+    [photos]
+  );
 
   const syncPhotos = useCallback(async () => {
-    const [polaroidPage, boothPage, videoPage] = await Promise.all([
+    const [polaroidPage, boothPage, videoPage, audioPage] = await Promise.all([
       getPhotos(event.slug, undefined, 24, 'polaroid'),
       getPhotos(event.slug, undefined, 24, 'photobooth'),
       getPhotos(event.slug, undefined, 24, 'video'),
+      getPhotos(event.slug, undefined, 24, 'audio'),
     ]);
 
     setKindCursors({
       polaroid: polaroidPage.nextCursor,
       photobooth: boothPage.nextCursor,
       video: videoPage.nextCursor,
+      audio: audioPage.nextCursor,
     });
     setKindCounts({
       polaroid: polaroidPage.totalCount,
       photobooth: boothPage.totalCount,
       video: videoPage.totalCount,
+      audio: audioPage.totalCount,
     });
     setTotalCount(
-      polaroidPage.totalCount + boothPage.totalCount + videoPage.totalCount
+      polaroidPage.totalCount +
+        boothPage.totalCount +
+        videoPage.totalCount +
+        audioPage.totalCount
     );
 
     const combined = [
       ...polaroidPage.items,
       ...boothPage.items,
       ...videoPage.items,
+      ...audioPage.items,
     ];
     const combinedIds = new Set(combined.map((p) => p.id));
 
@@ -363,6 +386,24 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
     [handleSelectExperienceMode, prependUniquePhoto, scrollStageIntoView]
   );
 
+  const handleVinylUploaded = useCallback(
+    (createdVinyl: WeddingPhoto) => {
+      prependUniquePhoto(createdVinyl);
+      handleSelectExperienceMode('vinyl');
+      setJustRecordedAudioId(createdVinyl.id);
+      scrollStageIntoView();
+
+      if (arrivalTimerRef.current !== null) {
+        window.clearTimeout(arrivalTimerRef.current);
+      }
+      arrivalTimerRef.current = window.setTimeout(() => {
+        setJustRecordedAudioId(null);
+        arrivalTimerRef.current = null;
+      }, 900);
+    },
+    [handleSelectExperienceMode, prependUniquePhoto, scrollStageIntoView]
+  );
+
   const applyIncomingPhoto = useCallback((incoming: WeddingPhoto) => {
     const kind = resolveMediaKind(incoming);
     setTotalCount((c) => c + 1);
@@ -552,6 +593,7 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
     polaroidOpen ||
     photoboothOpen ||
     videoOpen ||
+    vinylOpen ||
     uploadOpen ||
     lightboxTarget !== null;
 
@@ -561,7 +603,10 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-1.5 px-3 py-3 sm:gap-2 sm:px-6 sm:py-4">
           <Link
             href="/"
-            className="inline-flex shrink-0 items-center text-[#1f1c1a]"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="WedSnap landing page (opens in a new tab)"
+            className="inline-flex min-h-[44px] shrink-0 items-center text-[#1f1c1a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52]"
           >
             <WedSnapBrand size="sm" />
           </Link>
@@ -864,7 +909,7 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
                 if (!uploadsDisabled) setPhotoboothOpen(true);
               }}
             />
-          ) : (
+          ) : experienceMode === 'video' ? (
             <VhsTapeRackView
               coupleNames={eventMeta.coupleNames}
               tapes={videoPhotos}
@@ -874,6 +919,18 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
               onLoadMore={() => loadMore('video')}
               onOpenRecorder={() => {
                 if (!uploadsDisabled) setVideoOpen(true);
+              }}
+            />
+          ) : (
+            <VinylRackView
+              coupleNames={eventMeta.coupleNames}
+              records={vinylPhotos}
+              justPressedId={justRecordedAudioId}
+              nextCursor={kindCursors.audio}
+              loadingMore={loadingMoreKind === 'audio'}
+              onLoadMore={() => loadMore('audio')}
+              onOpenRecorder={() => {
+                if (!uploadsDisabled) setVinylOpen(true);
               }}
             />
           )}
@@ -907,6 +964,14 @@ export function GalleryView({ event, initialPhotos }: GalleryViewProps) {
         slug={event.slug}
         coupleNames={event.coupleNames}
         onUploaded={handleVideoUploaded}
+      />
+
+      <VoiceRecorderModal
+        open={vinylOpen}
+        onClose={() => setVinylOpen(false)}
+        slug={event.slug}
+        coupleNames={event.coupleNames}
+        onUploaded={handleVinylUploaded}
       />
 
       <UploadModal

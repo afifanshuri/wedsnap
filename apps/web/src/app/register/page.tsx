@@ -122,31 +122,7 @@ function RegisterFormContent() {
           Set up your live wedding gallery in under two minutes.
         </p>
 
-        {demoAvailable && (
-          <div className="mt-6">
-            <button
-              type="button"
-              onClick={handleDemoLogin}
-              disabled={busy}
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-[#dfd5c8] bg-[#faf8f5] px-4 text-sm font-medium text-[#1f1c1a] transition hover:bg-[#f3ede4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:opacity-60"
-            >
-              {demoLoading ? (
-                <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
-              ) : (
-                <Sparkles className="h-4 w-4 text-[#b86b52]" aria-hidden="true" />
-              )}
-              {demoLoading ? 'Opening demo dashboard…' : 'Try Demo Couple (Maya & Liam)'}
-            </button>
-
-            <div className="my-5 flex items-center gap-3">
-              <div className="h-px flex-1 bg-[#e9e2d8]" />
-              <span className="text-xs text-[#665e57]">or create with email</span>
-              <div className="h-px flex-1 bg-[#e9e2d8]" />
-            </div>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className={demoAvailable ? 'space-y-4' : 'mt-6 space-y-4'}>
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <div>
             <label htmlFor="reg-name" className="mb-1.5 block text-sm font-medium text-[#1f1c1a]">
               Couple name or full name
@@ -162,7 +138,7 @@ function RegisterFormContent() {
               placeholder="e.g. Sofia & Daniel"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="min-h-[44px] w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] px-4 py-2.5 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#b86b52]"
+              className="min-h-[44px] w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] px-4 py-2.5 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white focus:ring-2 focus:ring-[#b86b52]/20 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#b86b52]"
             />
           </div>
 
@@ -181,7 +157,7 @@ function RegisterFormContent() {
               placeholder="couple@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="min-h-[44px] w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] px-4 py-2.5 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#b86b52]"
+              className="min-h-[44px] w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] px-4 py-2.5 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white focus:ring-2 focus:ring-[#b86b52]/20 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#b86b52]"
             />
           </div>
 
@@ -201,10 +177,11 @@ function RegisterFormContent() {
                 enterKeyHint="done"
                 required
                 minLength={8}
+                placeholder="••••••••"
                 aria-describedby="reg-password-hint"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] py-2.5 pr-12 pl-4 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#b86b52]"
+                className="min-h-[44px] w-full rounded-xl border border-[#e3dacd] bg-[#faf8f5] py-2.5 pr-12 pl-4 text-sm text-[#1f1c1a] outline-none transition focus:border-[#b86b52] focus:bg-white focus:ring-2 focus:ring-[#b86b52]/20 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#b86b52]"
               />
               <button
                 type="button"
@@ -265,6 +242,30 @@ function RegisterFormContent() {
             {submitting ? 'Creating account…' : 'Create Couple Account'}
           </button>
         </form>
+
+        {demoAvailable && (
+          <div className="mt-6">
+            <div className="mb-5 flex items-center gap-3">
+              <div className="h-px flex-1 bg-[#e9e2d8]" />
+              <span className="text-xs text-[#665e57]">or try demo</span>
+              <div className="h-px flex-1 bg-[#e9e2d8]" />
+            </div>
+
+            <button
+              type="button"
+              onClick={handleDemoLogin}
+              disabled={busy}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-[#dfd5c8] bg-[#faf8f5] px-4 text-sm font-medium text-[#1f1c1a] transition hover:bg-[#f3ede4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] disabled:opacity-60"
+            >
+              {demoLoading ? (
+                <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
+              ) : (
+                <Sparkles className="h-4 w-4 text-[#b86b52]" aria-hidden="true" />
+              )}
+              {demoLoading ? 'Opening demo dashboard…' : 'Try Demo Couple (Maya & Liam)'}
+            </button>
+          </div>
+        )}
 
         <p className="mt-5 text-center text-sm text-[#665e57]">
           Already have an account?{' '}

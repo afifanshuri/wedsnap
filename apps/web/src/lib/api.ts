@@ -149,6 +149,7 @@ export async function uploadPhotoDirect(params: {
   file: File;
   guestName: string;
   caption: string;
+  wishColor?: string | null;
   mediaKind?: MediaKind;
   durationMs?: number;
   posterBlob?: Blob | null;
@@ -158,15 +159,17 @@ export async function uploadPhotoDirect(params: {
     file,
     guestName,
     caption,
+    wishColor,
     mediaKind = 'polaroid',
     durationMs,
     posterBlob,
   } = params;
 
   const isVideo = mediaKind === 'video';
+  const isAudio = mediaKind === 'audio';
   const contentType = normalizeMimeType(
     file.type,
-    isVideo ? 'video/webm' : 'image/jpeg'
+    isVideo ? 'video/webm' : isAudio ? 'audio/webm' : 'image/jpeg'
   );
 
   const hasPoster = Boolean(isVideo && posterBlob && posterBlob.size > 0);
@@ -186,6 +189,7 @@ export async function uploadPhotoDirect(params: {
         sizeBytes: file.size,
         guestName,
         caption,
+        ...(wishColor ? { wishColor } : {}),
         ...(hasPoster && posterBlob && posterContentType
           ? {
               includePoster: true,
@@ -219,9 +223,12 @@ export async function uploadPhotoDirect(params: {
     }
   }
 
-  const dims = isVideo ? {} : await readImageDimensions(file);
+  const dims = isVideo || isAudio ? {} : await readImageDimensions(file);
   const normalizedDurationMs =
-    isVideo && typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs > 0
+    (isVideo || isAudio) &&
+    typeof durationMs === 'number' &&
+    Number.isFinite(durationMs) &&
+    durationMs > 0
       ? Math.round(durationMs)
       : undefined;
 
@@ -239,6 +246,7 @@ export async function uploadPhotoDirect(params: {
         ...(presigned.uploadToken ? { uploadToken: presigned.uploadToken } : {}),
         guestName,
         caption,
+        ...(wishColor ? { wishColor } : {}),
         width: dims.width,
         height: dims.height,
       }),

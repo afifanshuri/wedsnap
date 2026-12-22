@@ -20,6 +20,13 @@ export const MIME_TO_EXT: Readonly<Record<string, string>> = {
   'image/heic': '.heic',
   'video/webm': '.webm',
   'video/mp4': '.mp4',
+  'audio/webm': '.webm',
+  'audio/mp4': '.m4a',
+  'audio/x-m4a': '.m4a',
+  'audio/mpeg': '.mp3',
+  'audio/ogg': '.ogg',
+  'audio/wav': '.wav',
+  'audio/aac': '.aac',
 };
 
 const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';

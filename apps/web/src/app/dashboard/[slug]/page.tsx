@@ -15,6 +15,7 @@ import {
   Camera,
   ChevronLeft,
   ChevronRight,
+  Disc3,
   ExternalLink,
   Film,
   Loader2,
@@ -46,6 +47,8 @@ import { EditWeddingDetailsModal } from '@/components/EditWeddingDetailsModal';
 import { MediaPreviewDialog } from '@/components/MediaPreviewDialog';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
 import { QrShareModal } from '@/components/QrShareModal';
+import { formatTapeDuration } from '@/components/VhsTapeRackView';
+import { VinylDisc } from '@/components/VinylDisc';
 import {
   createChipCheckout,
   deletePhoto,
@@ -60,6 +63,7 @@ const KIND_LABELS: Record<MediaKind, string> = {
   polaroid: 'Polaroid',
   photobooth: 'Photobooth',
   video: 'Cassette',
+  audio: 'Vinyl',
 };
 
 const PAGE_SIZE = 16;
@@ -268,16 +272,19 @@ function EventCoupleDashboardContent({ host }: { host: HostUser }) {
       const nextPolaroid = kind === 'polaroid' ? Math.max(0, prev.polaroidCount - 1) : prev.polaroidCount;
       const nextBooth = kind === 'photobooth' ? Math.max(0, prev.photoboothCount - 1) : prev.photoboothCount;
       const nextVideo = kind === 'video' ? Math.max(0, prev.videoCount - 1) : prev.videoCount;
+      const nextAudio = kind === 'audio' ? Math.max(0, (prev.audioCount ?? 0) - 1) : (prev.audioCount ?? 0);
       return {
         ...prev,
         photoCount: Math.max(0, prev.photoCount - 1),
         polaroidCount: nextPolaroid,
         photoboothCount: nextBooth,
         videoCount: nextVideo,
+        audioCount: nextAudio,
         countsByKind: {
           polaroid: nextPolaroid,
           photobooth: nextBooth,
           video: nextVideo,
+          audio: nextAudio,
         },
       };
     });
@@ -303,7 +310,10 @@ function EventCoupleDashboardContent({ host }: { host: HostUser }) {
   const isDraft = eventSummary?.paymentStatus === 'draft';
   const isLocked = Boolean(eventSummary?.uploadsLocked);
   const totalMediaCount = eventSummary
-    ? eventSummary.polaroidCount + eventSummary.photoboothCount + eventSummary.videoCount
+    ? eventSummary.polaroidCount +
+      eventSummary.photoboothCount +
+      eventSummary.videoCount +
+      (eventSummary.audioCount ?? 0)
     : 0;
 
   return (
@@ -429,10 +439,10 @@ function EventCoupleDashboardContent({ host }: { host: HostUser }) {
               </section>
             )}
 
-            {/* 3 KPI Stat Cards */}
+            {/* 4 KPI Stat Cards */}
             <section
               aria-label="Gallery metrics"
-              className="grid grid-cols-3 gap-2 sm:gap-4"
+              className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-4"
             >
               {[
                 {
@@ -452,6 +462,12 @@ function EventCoupleDashboardContent({ host }: { host: HostUser }) {
                   shortLabel: 'Wishes',
                   value: eventSummary.videoCount,
                   Icon: Video,
+                },
+                {
+                  label: 'Vinyl Wishes',
+                  shortLabel: 'Vinyl',
+                  value: eventSummary.audioCount ?? 0,
+                  Icon: Disc3,
                 },
               ].map(({ label, shortLabel, value, Icon }) => (
                 <div
@@ -597,8 +613,13 @@ function EventCoupleDashboardContent({ host }: { host: HostUser }) {
                           label: `Cassettes (${eventSummary.videoCount})`,
                           iconSrc: '/icons/video-emoji.png',
                         },
+                        {
+                          id: 'audio',
+                          label: `Vinyl (${eventSummary.audioCount ?? 0})`,
+                          iconSrc: '/icons/vinyl-emoji.png',
+                        },
                       ] as readonly {
-                        id: 'all' | 'polaroid' | 'photobooth' | 'video';
+                        id: MediaFilter;
                         label: string;
                         iconSrc?: string;
                       }[]
@@ -768,6 +789,30 @@ function EventCoupleDashboardContent({ host }: { host: HostUser }) {
                                     className="hidden h-full w-full bg-[#1f1c1a] object-cover sm:block"
                                   />
                                 </>
+                              ) : kind === 'audio' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewPhoto(photo)}
+                                  aria-label={`Play vinyl voice wish by ${guest}`}
+                                  className="relative flex h-full w-full items-center justify-center bg-[#f3ede4] p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] sm:p-3"
+                                >
+                                  <div className="w-[74%] max-w-[120px]">
+                                    <VinylDisc
+                                      guestName={guest}
+                                      caption={photo.caption}
+                                      durationLabel={formatTapeDuration(photo.durationMs)}
+                                      compact
+                                    />
+                                  </div>
+                                  <span
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute inset-0 flex items-center justify-center"
+                                  >
+                                    <span className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-[#1f1c1a]/75 text-[#faf8f5] shadow-md transition hover:bg-[#b86b52]">
+                                      <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                                    </span>
+                                  </span>
+                                </button>
                               ) : (
                                 <button
                                   type="button"
@@ -803,6 +848,8 @@ function EventCoupleDashboardContent({ host }: { host: HostUser }) {
                                   <Video className="h-2.5 w-2.5" aria-hidden="true" />
                                 ) : kind === 'photobooth' ? (
                                   <Film className="h-2.5 w-2.5" aria-hidden="true" />
+                                ) : kind === 'audio' ? (
+                                  <Disc3 className="h-2.5 w-2.5" aria-hidden="true" />
                                 ) : (
                                   <Camera className="h-2.5 w-2.5" aria-hidden="true" />
                                 )}

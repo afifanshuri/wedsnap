@@ -85,8 +85,8 @@ const MAX_RUBBER_PX = 18;
 const MAX_OVERSHOOT_PROGRESS = 0.03;
 const MAX_SPRING_VELOCITY = 5.5;
 const CLICK_INITIAL_VELOCITY = 2.2;
-const DESKTOP_PAGE_CAPACITIES = [3, 4, 4, 3, 3, 3, 4, 4] as const;
-const SSR_DEFAULT_LAYOUT = { isDesktop: true, photosPerSpread: 7 };
+const DESKTOP_PAGE_CAPACITIES = [3] as const;
+const SSR_DEFAULT_LAYOUT = { isDesktop: true, photosPerSpread: 6 };
 
 interface DesktopSpread {
   spreadIndex: number;
@@ -100,12 +100,7 @@ interface DesktopSpread {
   endPhotoIndex: number;
 }
 
-interface ScrapbookSlotStyle {
-  tiltDeg: number;
-  wrapperClass: string;
-}
-
-function getDesktopPageCapacity(folio: number): 3 | 4 {
+function getDesktopPageCapacity(folio: number): 3 {
   return DESKTOP_PAGE_CAPACITIES[(Math.max(1, folio) - 1) % DESKTOP_PAGE_CAPACITIES.length];
 }
 
@@ -157,68 +152,6 @@ function buildDesktopSpreads(photoCount: number): DesktopSpread[] {
   return spreads;
 }
 
-function getScrapbookSlotStyle(
-  count: number,
-  folio: number,
-  slot: number
-): ScrapbookSlotStyle {
-  const isOddFolio = folio % 2 === 1;
-
-  if (count === 3) {
-    if (isOddFolio) {
-      // Variant 3A (2 + 1)
-      const slots: ScrapbookSlotStyle[] = [
-        { tiltDeg: -2.1, wrapperClass: 'max-w-[216px] xl:max-w-[236px] -translate-y-1.5' },
-        { tiltDeg: 1.8, wrapperClass: 'max-w-[216px] xl:max-w-[236px] translate-y-1' },
-        {
-          tiltDeg: -1.1,
-          wrapperClass: 'col-span-2 justify-self-center max-w-[228px] xl:max-w-[248px] translate-x-2',
-        },
-      ];
-      return slots[slot] ?? slots[0];
-    }
-    // Variant 3B (1 + 2)
-    const slots: ScrapbookSlotStyle[] = [
-      {
-        tiltDeg: 1.3,
-        wrapperClass: 'col-span-2 justify-self-center max-w-[228px] xl:max-w-[248px] -translate-x-2',
-      },
-      { tiltDeg: -1.8, wrapperClass: 'max-w-[216px] xl:max-w-[236px] translate-y-1' },
-      { tiltDeg: 2.0, wrapperClass: 'max-w-[216px] xl:max-w-[236px] -translate-y-1' },
-    ];
-    return slots[slot] ?? slots[0];
-  }
-
-  if (count >= 4) {
-    // 4-Up (2x2 Balanced Scrapbook)
-    const slots: ScrapbookSlotStyle[] = isOddFolio
-      ? [
-          { tiltDeg: -1.9, wrapperClass: 'max-w-[214px] xl:max-w-[234px] -translate-y-1.5' },
-          { tiltDeg: 1.6, wrapperClass: 'max-w-[214px] xl:max-w-[234px] translate-y-1' },
-          { tiltDeg: 1.3, wrapperClass: 'max-w-[214px] xl:max-w-[234px] -translate-y-0.5' },
-          { tiltDeg: -1.7, wrapperClass: 'max-w-[214px] xl:max-w-[234px] translate-y-1.5' },
-        ]
-      : [
-          { tiltDeg: 1.7, wrapperClass: 'max-w-[214px] xl:max-w-[234px] translate-y-1' },
-          { tiltDeg: -1.5, wrapperClass: 'max-w-[214px] xl:max-w-[234px] -translate-y-1.5' },
-          { tiltDeg: -1.4, wrapperClass: 'max-w-[214px] xl:max-w-[234px] translate-y-1' },
-          { tiltDeg: 1.8, wrapperClass: 'max-w-[214px] xl:max-w-[234px] -translate-y-0.5' },
-        ];
-    return slots[slot] ?? slots[0];
-  }
-
-  if (count === 2) {
-    return slot === 0
-      ? { tiltDeg: isOddFolio ? -1.6 : 1.5, wrapperClass: 'max-w-[244px] -translate-y-1.5' }
-      : { tiltDeg: isOddFolio ? 1.5 : -1.6, wrapperClass: 'max-w-[244px] translate-y-1.5' };
-  }
-
-  return {
-    tiltDeg: isOddFolio ? -1.4 : 1.4,
-    wrapperClass: 'max-w-[268px]',
-  };
-}
-
 function getTurnAngles(direction: 'forward' | 'backward', isDesktop: boolean) {
   if (direction === 'forward') {
     return { startDeg: 0, targetDeg: -180 };
@@ -237,8 +170,8 @@ function getViewportLayout() {
     return SSR_DEFAULT_LAYOUT;
   }
   const width = window.innerWidth;
-  if (width >= 1024) return { isDesktop: true, photosPerSpread: 7 };
-  return { isDesktop: false, photosPerSpread: 4 };
+  if (width >= 1024) return { isDesktop: true, photosPerSpread: 6 };
+  return { isDesktop: false, photosPerSpread: 3 };
 }
 
 function isInteractiveNoFlip(target: EventTarget | null): boolean {
@@ -1056,7 +989,85 @@ export function WeddingAlbumView({
     );
   };
 
-  // Render one half of a Desktop spread ('left' or 'right') with organic 3-up / 4-up scrapbook collage
+  // Render a single alternating zigzag row (Polaroid + Guest Name + Schoolbell Wish)
+  const renderZigzagRow = ({
+    photo,
+    globalIndex,
+    slot,
+    spreadIndex,
+    tiltSeed,
+    polaroidWidthClass,
+    priority,
+    interactive,
+    eagerSync,
+  }: {
+    photo: WeddingPhoto;
+    globalIndex: number;
+    slot: number;
+    spreadIndex: number;
+    tiltSeed: number;
+    polaroidWidthClass: string;
+    priority: boolean;
+    interactive: boolean;
+    eagerSync: boolean;
+  }) => {
+    const isEven = slot % 2 === 0;
+    const trimmedCaption = photo.caption?.trim();
+
+    return (
+      <div
+        key={photo.id}
+        className={[
+          'flex items-center gap-3 sm:gap-4',
+          isEven ? '' : 'flex-row-reverse',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
+        <div className={`shrink-0 ${polaroidWidthClass}`}>
+          <PolaroidCard
+            photo={photo}
+            variant="album"
+            density="scrapbook"
+            hideCaption
+            tiltDeg={(tiltSeed + slot) % 2 === 1 ? -1.6 : 1.6}
+            priority={priority}
+            eagerSync={eagerSync}
+            isJustStuck={Boolean(
+              interactive && justStuckPhotoId && photo.id === justStuckPhotoId && spreadIndex === 1
+            )}
+            onSelect={() => {
+              if (interactive) handleSelectPhotoSafe(globalIndex);
+            }}
+          />
+        </div>
+
+        <div className={`min-w-0 flex-1 ${isEven ? 'text-left' : 'text-right'}`}>
+          <p className="font-handwriting truncate text-base leading-tight text-[#1f1c1a] sm:text-lg">
+            {photo.guestName}
+          </p>
+          <div
+            aria-hidden="true"
+            className={`my-1.5 h-px w-8 bg-[#dcd2c4] ${isEven ? 'mr-auto' : 'ml-auto'}`}
+          />
+          {trimmedCaption ? (
+            <p
+              style={{ color: photo.wishColor || '#4a433d' }}
+              className="font-handwriting line-clamp-3 break-words text-sm leading-snug sm:line-clamp-4 sm:text-base"
+            >
+              {photo.caption}
+            </p>
+          ) : (
+            <p className="font-handwriting text-sm leading-snug text-[#8a8076] italic sm:text-base">
+              Shared a candid moment
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  // Render one half of a Desktop spread ('left' or 'right') with 3 alternating zigzag rows
   const renderDesktopHalf = (
     spreadIndex: number,
     side: 'left' | 'right',
@@ -1080,8 +1091,10 @@ export function WeddingAlbumView({
     }));
     const folio = side === 'left' ? spreadIndex * 2 - 1 : spreadIndex * 2;
     const isFinalRightPage = side === 'right' && spreadIndex === totalSpreads;
-    const isScrapbookGrid = halfItems.length >= 3;
-    const isTwoCol = isScrapbookGrid || halfItems.length === 2;
+    const polaroidWidthClass =
+      isFinalRightPage && nextCursor && halfItems.length >= 3
+        ? 'w-[156px] xl:w-[168px]'
+        : 'w-[176px] xl:w-[192px]';
 
     return (
       <div
@@ -1092,48 +1105,27 @@ export function WeddingAlbumView({
             : 'rounded-r-2xl border border-l-0 border-[#e2d8ca]',
         ].join(' ')}
       >
-        <div
-          className={[
-            'grid flex-1 items-center content-center',
-            isTwoCol
-              ? 'grid-cols-2 gap-x-3.5 gap-y-3 xl:gap-x-5 xl:gap-y-3.5'
-              : 'grid-cols-1 gap-3.5',
-          ].join(' ')}
-        >
-          {halfItems.map(({ photo, globalIndex }, slot) => {
-            const slotStyle = getScrapbookSlotStyle(halfItems.length, folio, slot);
-
-            return (
-              <div
-                key={photo.id}
-                className={`mx-auto w-full ${slotStyle.wrapperClass}`}
-              >
-                <PolaroidCard
-                  photo={photo}
-                  variant="album"
-                  density={isScrapbookGrid ? 'scrapbook' : 'compact'}
-                  tiltDeg={slotStyle.tiltDeg}
-                  priority={spreadIndex === 1 && globalIndex < 2}
-                  eagerSync={eagerSync}
-                  isJustStuck={Boolean(
-                    interactive && justStuckPhotoId && photo.id === justStuckPhotoId && spreadIndex === 1
-                  )}
-                  onSelect={() => {
-                    if (interactive) handleSelectPhotoSafe(globalIndex);
-                  }}
-                />
-              </div>
-            );
-          })}
+        <div className="flex min-h-0 flex-1 flex-col justify-evenly gap-2.5 sm:gap-3">
+          {halfItems.map(({ photo, globalIndex }, slot) =>
+            renderZigzagRow({
+              photo,
+              globalIndex,
+              slot,
+              spreadIndex,
+              tiltSeed: folio,
+              polaroidWidthClass,
+              priority: spreadIndex === 1 && globalIndex < 2,
+              interactive,
+              eagerSync,
+            })
+          )}
 
           {isFinalRightPage && nextCursor && halfItems.length <= 2 && (
             <div
               className={
                 halfItems.length === 0
                   ? 'mx-auto w-full max-w-[300px]'
-                  : isTwoCol
-                    ? 'col-span-2 mx-auto w-full'
-                    : 'mx-auto w-full max-w-[280px]'
+                  : 'mx-auto w-full'
               }
             >
               {renderEndCard(halfItems.length > 0)}
@@ -1142,7 +1134,7 @@ export function WeddingAlbumView({
         </div>
 
         {isFinalRightPage && nextCursor && halfItems.length >= 3 && (
-          <div className="mt-2.5 w-full">{renderEndCard(true)}</div>
+          <div className="mt-2.5 w-full shrink-0">{renderEndCard(true)}</div>
         )}
 
         <div
@@ -1157,7 +1149,7 @@ export function WeddingAlbumView({
     );
   };
 
-  // Render a single Mobile/Tablet page (2x2 Polaroid grid: 3-4 Polaroids per page)
+  // Render a single Mobile/Tablet page (3 alternating zigzag rows per page)
   const renderMobilePage = (
     spreadIndex: number,
     interactive: boolean,
@@ -1165,6 +1157,10 @@ export function WeddingAlbumView({
   ) => {
     const items = getSpreadPhotos(spreadIndex);
     const isFinalPage = spreadIndex === totalSpreads;
+    const polaroidWidthClass =
+      isFinalPage && nextCursor && items.length >= 3
+        ? 'w-[104px] sm:w-[128px]'
+        : 'w-[116px] sm:w-[144px]';
 
     return (
       <div className="relative flex h-full w-full min-w-0 flex-col justify-between overflow-hidden rounded-l-md rounded-r-2xl border border-[#e5dccf] bg-[var(--album-page-bg)] px-3 py-3 pl-4 sm:px-5 sm:py-4 sm:pl-6">
@@ -1174,38 +1170,29 @@ export function WeddingAlbumView({
           className="album-mobile-spine pointer-events-none absolute inset-y-0 left-0 w-3.5"
         />
 
-        <div className="my-auto grid min-w-0 grid-cols-2 items-start gap-2.5 sm:gap-3">
-          {items.map(({ photo, globalIndex }, slot) => (
-            <div
-              key={photo.id}
-              className={[
-                'mx-auto w-full min-w-0',
-                slot % 2 === 0 ? '-translate-y-0.5' : 'translate-y-0.5',
-              ].join(' ')}
-            >
-              <PolaroidCard
-                photo={photo}
-                variant="album"
-                density="scrapbook"
-                tiltDeg={(spreadIndex + slot) % 2 === 1 ? -1.1 : 1.1}
-                priority={spreadIndex === 1 && globalIndex < 4}
-                eagerSync={eagerSync}
-                isJustStuck={Boolean(
-                  interactive && justStuckPhotoId && photo.id === justStuckPhotoId && spreadIndex === 1
-                )}
-                onSelect={() => {
-                  if (interactive) handleSelectPhotoSafe(globalIndex);
-                }}
-              />
-            </div>
-          ))}
+        <div className="flex min-h-0 flex-1 flex-col justify-evenly gap-2.5 sm:gap-3">
+          {items.map(({ photo, globalIndex }, slot) =>
+            renderZigzagRow({
+              photo,
+              globalIndex,
+              slot,
+              spreadIndex,
+              tiltSeed: spreadIndex,
+              polaroidWidthClass,
+              priority: spreadIndex === 1 && globalIndex < 3,
+              interactive,
+              eagerSync,
+            })
+          )}
 
-          {isFinalPage && nextCursor && (
-            <div className="col-span-2 mx-auto w-full">
-              {renderEndCard(true)}
-            </div>
+          {isFinalPage && nextCursor && items.length <= 2 && (
+            <div className="mx-auto w-full">{renderEndCard(items.length > 0)}</div>
           )}
         </div>
+
+        {isFinalPage && nextCursor && items.length >= 3 && (
+          <div className="mt-2 w-full shrink-0">{renderEndCard(true)}</div>
+        )}
 
         <div className="mt-1.5 flex min-w-0 shrink-0 items-center justify-between gap-2 text-[#8a8076] sm:mt-2">
           <span className="font-serif-display shrink-0 text-xs">{spreadIndex}</span>

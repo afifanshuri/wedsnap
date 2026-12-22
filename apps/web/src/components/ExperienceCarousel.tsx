@@ -2,16 +2,22 @@
 
 import { useRef } from 'react';
 
-export type ExperienceMode = 'polaroid' | 'photobooth' | 'video';
+export type ExperienceMode = 'polaroid' | 'photobooth' | 'video' | 'vinyl';
 
 export const EXPERIENCE_MODES: readonly ExperienceMode[] = [
   'polaroid',
   'photobooth',
   'video',
+  'vinyl',
 ] as const;
 
 export function isExperienceMode(value: string | null): value is ExperienceMode {
-  return value === 'polaroid' || value === 'photobooth' || value === 'video';
+  return (
+    value === 'polaroid' ||
+    value === 'photobooth' ||
+    value === 'video' ||
+    value === 'vinyl'
+  );
 }
 
 interface ExperienceModeMeta {
@@ -36,12 +42,18 @@ const EXPERIENCE_MODE_LIST: readonly ExperienceModeMeta[] = [
     switcherLabel: 'Cassette Rack',
     shortLabel: 'Tapes',
   },
+  {
+    key: 'vinyl',
+    switcherLabel: 'Vinyl Rack',
+    shortLabel: 'Vinyl',
+  },
 ];
 
 const MODE_ICON_SRC: Record<ExperienceMode, string> = {
   polaroid: '/icons/polaroid-emoji.png',
   photobooth: '/icons/photobooth-emoji.png',
   video: '/icons/video-emoji.png',
+  vinyl: '/icons/vinyl-emoji.png',
 };
 
 function ModeIcon({ mode, className }: { mode: ExperienceMode; className?: string }) {
@@ -101,7 +113,7 @@ export function ExperienceModeSwitcher({
         <div
           role="tablist"
           aria-label="Wedding keepsake modes"
-          className="mx-auto grid w-full max-w-md grid-cols-3 gap-1 rounded-2xl border border-[#dfd5c8] bg-[#efe8de]/70 p-1 sm:max-w-2xl"
+          className="mx-auto grid w-full max-w-md grid-cols-4 gap-1 rounded-2xl border border-[#dfd5c8] bg-[#efe8de]/70 p-1 sm:max-w-2xl"
         >
           {EXPERIENCE_MODE_LIST.map((item, index) => {
             const isActive = item.key === activeMode;
@@ -120,7 +132,7 @@ export function ExperienceModeSwitcher({
                 onClick={() => onSelectMode(item.key)}
                 onKeyDown={(e) => handleKeyDown(e, index)}
                 className={[
-                  'relative inline-flex min-h-[68px] min-w-0 touch-manipulation flex-col items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] sm:min-h-[80px] sm:gap-1.5 sm:px-3 sm:py-2 sm:text-xs md:text-sm',
+                  'relative inline-flex min-h-[68px] min-w-0 touch-manipulation flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1.5 text-[11px] font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b86b52] sm:min-h-[80px] sm:gap-1.5 sm:px-3 sm:py-2 sm:text-xs md:text-sm',
                   isActive
                     ? 'border-[#1f1c1a] bg-[#1f1c1a] text-[#faf8f5] shadow-xs'
                     : 'border-transparent text-[#665e57] hover:text-[#1f1c1a]',
